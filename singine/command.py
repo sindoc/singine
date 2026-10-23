@@ -752,6 +752,16 @@ def cmd_xml_matrix(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_lambda(args: argparse.Namespace) -> int:
+    from . import lambda_request
+    argv = ["--vocab", args.vocab, args.lambda_subcommand]
+    if args.lambda_subcommand == "run":
+        argv += list(args.requests)
+        if args.output_dir:
+            argv += ["--output-dir", args.output_dir]
+    return lambda_request.main(argv)
+
+
 def cmd_query_latest_changes(args: argparse.Namespace) -> int:
     from .atom_query import (
         build_request_feed,
@@ -4896,6 +4906,20 @@ def build_parser() -> argparse.ArgumentParser:
     xml_matrix.add_argument("--db", default="/tmp/sqlite.db", help="SQLite database path")
     xml_matrix.add_argument("--output-dir", default="/tmp/singine-xml-matrix", help="Directory for request/response/heatmap XML")
     xml_matrix.set_defaults(func=cmd_xml_matrix)
+
+    lambda_parser = sub.add_parser("lambda", help="Execute SKOS-governed lambdas from XML request files")
+    lambda_sub = lambda_parser.add_subparsers(dest="lambda_subcommand")
+    lambda_parser.set_defaults(func=lambda a: (lambda_parser.print_help(), 1)[1])
+
+    lambda_run = lambda_sub.add_parser("run", help="Validate XML requests against the taxonomy and run their lambdas")
+    lambda_run.add_argument("requests", nargs="+", help="singine-request XML files")
+    lambda_run.add_argument("--vocab", default=str(REPO_ROOT / "vocab" / "singine-request.skos.rdf"), help="SKOS taxonomy (RDF/XML)")
+    lambda_run.add_argument("--output-dir", help="Write <request>.response.xml files here instead of stdout")
+    lambda_run.set_defaults(func=cmd_lambda)
+
+    lambda_list = lambda_sub.add_parser("list", help="List lambdas in the taxonomy and the sources they accept")
+    lambda_list.add_argument("--vocab", default=str(REPO_ROOT / "vocab" / "singine-request.skos.rdf"), help="SKOS taxonomy (RDF/XML)")
+    lambda_list.set_defaults(func=cmd_lambda)
 
     query_parser = sub.add_parser(
         "query",
