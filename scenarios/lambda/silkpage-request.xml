@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Run: singine lambda run scenarios/lambda/silkpage-request.xml -->
+<singine-request kind="lambda" scheme="urn:sindoc:scheme:singine-request">
+  <source concept="urn:sindoc:source:silkpage"/>
+  <lambda concept="urn:sindoc:lambda:silkpage-layout-index"/>
+  <input href="../../../../../silkpage/main/silkpage/site/silkpage.markupware.com/layout.xml"/>
+</singine-request>

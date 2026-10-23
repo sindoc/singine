@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Run: singine lambda run scenarios/lambda/lutino-io-request.xml -->
+<singine-request kind="lambda" scheme="urn:sindoc:scheme:singine-request">
+  <source concept="urn:sindoc:source:lutino.io"/>
+  <lambda concept="urn:sindoc:lambda:lutino-dataset-index"/>
+  <input href="../../../../../lutino.io/git/recurring-companies-europe.xml"/>
+</singine-request>

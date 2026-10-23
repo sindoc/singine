@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Singine request taxonomy.
+
+  Every <singine-request kind="lambda"> must cite:
+    - a source concept  (skos:broader* urn:sindoc:concept:RequestSource)
+    - a lambda concept  (skos:broader* urn:sindoc:concept:Lambda)
+  and the lambda must be skos:related to the source it is invoked for.
+  The lambda's skos:notation is the function name in singine/lambda_request.py.
+-->
+<rdf:RDF
+  xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+  xmlns:skos="http://www.w3.org/2004/02/skos/core#"
+  xmlns:dcterms="http://purl.org/dc/terms/">
+
+  <skos:ConceptScheme rdf:about="urn:sindoc:scheme:singine-request">
+    <dcterms:title>Singine Request Scheme</dcterms:title>
+    <skos:prefLabel xml:lang="en">Singine Request Scheme</skos:prefLabel>
+    <skos:hasTopConcept rdf:resource="urn:sindoc:concept:RequestSource"/>
+    <skos:hasTopConcept rdf:resource="urn:sindoc:concept:Lambda"/>
+  </skos:ConceptScheme>
+
+  <!-- Sources -->
+
+  <skos:Concept rdf:about="urn:sindoc:concept:RequestSource">
+    <skos:prefLabel xml:lang="en">Request Source</skos:prefLabel>
+    <skos:definition xml:lang="en">A workspace project that submits XML requests to singine.</skos:definition>
+    <skos:topConceptOf rdf:resource="urn:sindoc:scheme:singine-request"/>
+  </skos:Concept>
+
+  <skos:Concept rdf:about="urn:sindoc:source:silkpage">
+    <skos:prefLabel xml:lang="en">SilkPage</skos:prefLabel>
+    <skos:notation>silkpage</skos:notation>
+    <skos:broader rdf:resource="urn:sindoc:concept:RequestSource"/>
+    <skos:inScheme rdf:resource="urn:sindoc:scheme:singine-request"/>
+  </skos:Concept>
+
+  <skos:Concept rdf:about="urn:sindoc:source:lutino.io">
+    <skos:prefLabel xml:lang="en">lutino.io</skos:prefLabel>
+    <skos:notation>lutino.io</skos:notation>
+    <skos:broader rdf:resource="urn:sindoc:concept:RequestSource"/>
+    <skos:inScheme rdf:resource="urn:sindoc:scheme:singine-request"/>
+  </skos:Concept>
+
+  <!-- Lambdas -->
+
+  <skos:Concept rdf:about="urn:sindoc:concept:Lambda">
+    <skos:prefLabel xml:lang="en">Lambda</skos:prefLabel>
+    <skos:definition xml:lang="en">A pure function singine applies to the input XML of a request.</skos:definition>
+    <skos:topConceptOf rdf:resource="urn:sindoc:scheme:singine-request"/>
+  </skos:Concept>
+
+  <skos:Concept rdf:about="urn:sindoc:lambda:xml-outline">
+    <skos:prefLabel xml:lang="en">XML Outline</skos:prefLabel>
+    <skos:notation>xml-outline</skos:notation>
+    <skos:definition xml:lang="en">Count elements by tag in any input document.</skos:definition>
+    <skos:broader rdf:resource="urn:sindoc:concept:Lambda"/>
+    <skos:related rdf:resource="urn:sindoc:source:silkpage"/>
+    <skos:related rdf:resource="urn:sindoc:source:lutino.io"/>
+    <skos:inScheme rdf:resource="urn:sindoc:scheme:singine-request"/>
+  </skos:Concept>
+
+  <skos:Concept rdf:about="urn:sindoc:lambda:silkpage-layout-index">
+    <skos:prefLabel xml:lang="en">SilkPage Layout Index</skos:prefLabel>
+    <skos:notation>silkpage-layout-index</skos:notation>
+    <skos:definition xml:lang="en">List the pages declared in a SilkPage layout.xml (toc and notoc).</skos:definition>
+    <skos:broader rdf:resource="urn:sindoc:concept:Lambda"/>
+    <skos:related rdf:resource="urn:sindoc:source:silkpage"/>
+    <skos:inScheme rdf:resource="urn:sindoc:scheme:singine-request"/>
+  </skos:Concept>
+
+  <skos:Concept rdf:about="urn:sindoc:lambda:lutino-dataset-index">
+    <skos:prefLabel xml:lang="en">lutino.io Dataset Index</skos:prefLabel>
+    <skos:notation>lutino-dataset-index</skos:notation>
+    <skos:definition xml:lang="en">Summarise companies, cities and categories in a lutino.io recurring-goods dataset.</skos:definition>
+    <skos:broader rdf:resource="urn:sindoc:concept:Lambda"/>
+    <skos:related rdf:resource="urn:sindoc:source:lutino.io"/>
+    <skos:inScheme rdf:resource="urn:sindoc:scheme:singine-request"/>
+  </skos:Concept>
+
+</rdf:RDF>

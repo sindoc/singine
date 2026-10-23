@@ -752,6 +752,16 @@ def cmd_xml_matrix(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_lambda(args: argparse.Namespace) -> int:
+    from . import lambda_request
+    argv = ["--vocab", args.vocab, args.lambda_subcommand]
+    if args.lambda_subcommand == "run":
+        argv += list(args.requests)
+        if args.output_dir:
+            argv += ["--output-dir", args.output_dir]
+    return lambda_request.main(argv)
+
+
 def cmd_query_latest_changes(args: argparse.Namespace) -> int:
     from .atom_query import (
         build_request_feed,
@@ -1052,6 +1062,83 @@ def cmd_man(args: argparse.Namespace) -> int:
     return 0
 
 
+def _install_baremetal(json_output: bool = False) -> int:
+    """Full machine bootstrap: pip install -e ., ~/.singinerc, PATH, Node upgrade."""
+    import subprocess as _sp
+    results: Dict[str, Any] = {}
+
+    repo_root = REPO_ROOT  # singine repo root
+    singinerc = Path.home() / ".singinerc"
+    bash_profile = Path.home() / ".bash_profile"
+
+    # 1. pip editable install — use the interpreter that's running singine right now
+    import sys as _sys
+    python = _sys.executable
+    r = _sp.run([python, "-m", "pip", "install", "-e", str(repo_root)],
+                capture_output=True, text=True)
+    results["pip_install"] = {"ok": r.returncode == 0, "out": r.stdout.strip() or r.stderr.strip()}
+
+    # 2. Ensure ~/.singinerc exists
+    if not singinerc.exists():
+        # Write a minimal dotfile if the full one is absent
+        singinerc.write_text(
+            "# ~/.singinerc — created by singine install baremetal\n"
+            f"export SINGINE_REPO=\"{repo_root}\"\n"
+            f"_PYUSER_BIN=\"$(python3 -m site --user-base 2>/dev/null)/bin\"\n"
+            "case \":${PATH}:\" in *\":${_PYUSER_BIN}:\"*) ;; *) export PATH=\"${_PYUSER_BIN}:${PATH}\" ;; esac\n"
+            "case \":${PATH}:\" in *\":${HOME}/.local/bin:\"*) ;; *) export PATH=\"${HOME}/.local/bin:${PATH}\" ;; esac\n",
+            encoding="utf-8",
+        )
+        results["singinerc"] = {"created": True, "path": str(singinerc)}
+    else:
+        results["singinerc"] = {"created": False, "path": str(singinerc), "note": "already exists"}
+
+    # 3. Ensure ~/.bash_profile sources ~/.singinerc
+    source_line = '[ -f "$HOME/.singinerc" ] && source "$HOME/.singinerc"'
+    if bash_profile.exists():
+        text = bash_profile.read_text(encoding="utf-8")
+        if ".singinerc" not in text:
+            with bash_profile.open("a", encoding="utf-8") as f:
+                f.write(f"\n{source_line}\n")
+            results["bash_profile"] = {"updated": True}
+        else:
+            results["bash_profile"] = {"updated": False, "note": "already sources .singinerc"}
+    else:
+        bash_profile.write_text(f"{source_line}\n", encoding="utf-8")
+        results["bash_profile"] = {"created": True}
+
+    # 4. Install the launcher script at ~/.local/bin/singine
+    prefix = Path.home() / ".local"
+    launcher = install_launcher(prefix)
+    results["launcher"] = {"path": str(launcher)}
+
+    # 5. Upgrade Node.js via Homebrew (non-blocking)
+    brew = shutil.which("brew")
+    if brew:
+        try:
+            nr = _sp.run([brew, "upgrade", "node"], capture_output=True, text=True, timeout=300)
+            results["node"] = {"upgraded": nr.returncode == 0, "out": nr.stdout[-200:].strip()}
+        except _sp.TimeoutExpired:
+            results["node"] = {"upgraded": False, "note": "brew upgrade node timed out; run manually"}
+    else:
+        results["node"] = {"upgraded": False, "note": "brew not found"}
+
+    if json_output:
+        print_json(results)
+    else:
+        print("singine install baremetal")
+        print(f"  pip install   {'ok' if results['pip_install']['ok'] else 'FAILED'}")
+        print(f"  ~/.singinerc  {results['singinerc']['path']}")
+        print(f"  ~/.bash_profile  updated={results['bash_profile'].get('updated', results['bash_profile'].get('created', False))}")
+        print(f"  launcher      {results['launcher']['path']}")
+        print(f"  node          {results['node']}")
+        print()
+        print("Apply now (no new shell needed):")
+        print("  source ~/.singinerc")
+        print("  singine --help")
+    return 0 if results["pip_install"]["ok"] else 1
+
+
 def cmd_install(args: argparse.Namespace) -> int:
     if getattr(args, "subject", "singine") == "ant":
         return install_ant_tool(json_output=getattr(args, "json", False))
@@ -1059,6 +1146,8 @@ def cmd_install(args: argparse.Namespace) -> int:
         return install_xmldoclet_tool(json_output=getattr(args, "json", False))
     if getattr(args, "subject", "singine") == "git-filter-repo":
         return install_git_filter_repo_tool(json_output=getattr(args, "json", False))
+    if getattr(args, "subject", "singine") == "baremetal":
+        return _install_baremetal(json_output=getattr(args, "json", False))
 
     prefix = Path(args.prefix).expanduser()
     launcher = install_launcher(prefix)
@@ -4818,6 +4907,20 @@ def build_parser() -> argparse.ArgumentParser:
     xml_matrix.add_argument("--output-dir", default="/tmp/singine-xml-matrix", help="Directory for request/response/heatmap XML")
     xml_matrix.set_defaults(func=cmd_xml_matrix)
 
+    lambda_parser = sub.add_parser("lambda", help="Execute SKOS-governed lambdas from XML request files")
+    lambda_sub = lambda_parser.add_subparsers(dest="lambda_subcommand")
+    lambda_parser.set_defaults(func=lambda a: (lambda_parser.print_help(), 1)[1])
+
+    lambda_run = lambda_sub.add_parser("run", help="Validate XML requests against the taxonomy and run their lambdas")
+    lambda_run.add_argument("requests", nargs="+", help="singine-request XML files")
+    lambda_run.add_argument("--vocab", default=str(REPO_ROOT / "vocab" / "singine-request.skos.rdf"), help="SKOS taxonomy (RDF/XML)")
+    lambda_run.add_argument("--output-dir", help="Write <request>.response.xml files here instead of stdout")
+    lambda_run.set_defaults(func=cmd_lambda)
+
+    lambda_list = lambda_sub.add_parser("list", help="List lambdas in the taxonomy and the sources they accept")
+    lambda_list.add_argument("--vocab", default=str(REPO_ROOT / "vocab" / "singine-request.skos.rdf"), help="SKOS taxonomy (RDF/XML)")
+    lambda_list.set_defaults(func=cmd_lambda)
+
     query_parser = sub.add_parser(
         "query",
         help="Multi-backend query dispatcher (git/emacs/logseq/xml/sql/sparql/graphql/docker/sys) and Atom XML realm queries",
@@ -4902,7 +5005,7 @@ def build_parser() -> argparse.ArgumentParser:
     man_parser.set_defaults(func=cmd_man)
 
     install_parser = sub.add_parser("install", help="Install singine or selected local tool dependencies")
-    install_parser.add_argument("subject", nargs="?", choices=["singine", "ant", "xmldoclet", "git-filter-repo"], default="singine")
+    install_parser.add_argument("subject", nargs="?", choices=["singine", "ant", "xmldoclet", "git-filter-repo", "baremetal"], default="singine")
     install_parser.add_argument("--prefix", default=str(DEFAULT_PREFIX))
     install_parser.add_argument("--shell", choices=["bash", "sh", "all"], default="all")
     install_parser.add_argument("--mode", choices=["base", "workstation"], default="base")
@@ -6292,6 +6395,88 @@ def build_parser() -> argparse.ArgumentParser:
 
     mcp_parser.set_defaults(func=lambda args: mcp_parser.print_help() or 0)
 
+    # ── graph ─────────────────────────────────────────────────────────────────
+    graph_parser = sub.add_parser("graph", help="Logseq knowledge graph → HTML/RDF publisher")
+    graph_sub    = graph_parser.add_subparsers(dest="graph_subcommand")
+
+    p = graph_sub.add_parser("publish", help="Publish Logseq graph to www/graph/")
+    p.add_argument("--graph", default=None, metavar="DIR",
+                   help="Logseq graph root (default: ~/ws/ls/kern)")
+    p.add_argument("--out", default=None, metavar="DIR",
+                   help="Output directory (default: silkpage www/graph/)")
+    p.add_argument("--name", default="kern", help="Graph name slug (default: kern)")
+    p.set_defaults(func=cmd_graph_publish)
+
+    p = graph_sub.add_parser("rdf", help="Print RDF/XML manifest of the graph")
+    p.add_argument("--graph", default=None, metavar="DIR")
+    p.add_argument("--name", default="kern")
+    p.set_defaults(func=cmd_graph_rdf)
+
+    graph_parser.set_defaults(func=lambda a: graph_parser.print_help() or 0)
+
+    # ── mime ──────────────────────────────────────────────────────────────────
+    mime_parser = sub.add_parser("mime", help="MIME-aware XML construction from file trees")
+    mime_sub    = mime_parser.add_subparsers(dest="mime_subcommand")
+
+    p = mime_sub.add_parser("html", help="Print SilkPage MIME capabilities as HTML table")
+    p.set_defaults(func=cmd_mime_html)
+
+    p = mime_sub.add_parser("xml", help="Generate XML tree from directory with MIME annotations")
+    p.add_argument("--root", default=".", metavar="DIR")
+    p.add_argument("--out", default=None, metavar="FILE")
+    p.set_defaults(func=cmd_mime_xml)
+
+    p = mime_sub.add_parser("file", help="Wrap a single file in semantic XML")
+    p.add_argument("path", help="File to wrap")
+    p.set_defaults(func=cmd_mime_file)
+
+    mime_parser.set_defaults(func=lambda a: mime_parser.print_help() or 0)
+
+    # ── serve ─────────────────────────────────────────────────────────────────
+    serve_parser = sub.add_parser(
+        "serve", help="Serve SilkPage documents via singine's Java HTTP appserver"
+    )
+    serve_parser.add_argument(
+        "--port", type=int, default=4242, help="HTTP port (default: 4242)"
+    )
+    serve_parser.add_argument(
+        "--webroot", default=None,
+        help="Webroot directory (default: silkpage www/)"
+    )
+    serve_parser.set_defaults(func=cmd_serve)
+
+    # ── cv ────────────────────────────────────────────────────────────────────
+    cv_parser = sub.add_parser("cv", help="Generate or serve the Singine CV")
+    cv_sub    = cv_parser.add_subparsers(dest="cv_subcommand")
+
+    p = cv_sub.add_parser("serve", help="Serve CV via HTTP appserver")
+    p.add_argument("--port", type=int, default=4242)
+    p.add_argument("--webroot", default=None)
+    p.set_defaults(func=cmd_cv_serve)
+
+    p = cv_sub.add_parser("html", help="Print path to CV HTML or copy to --output")
+    p.add_argument("--output", "-o", default=None, metavar="FILE")
+    p.set_defaults(func=cmd_cv_html)
+
+    p = cv_sub.add_parser("md", help="Print path to CV Markdown or copy to --output")
+    p.add_argument("--output", "-o", default=None, metavar="FILE")
+    p.set_defaults(func=cmd_cv_md)
+
+    p = cv_sub.add_parser(
+        "rtf", help="Generate RTF CV (default: ~/Downloads/cv-sina-heshmati.rtf)"
+    )
+    p.add_argument("--output", "-o", default=None, metavar="FILE")
+    p.set_defaults(func=cmd_cv_rtf)
+
+    p = cv_sub.add_parser(
+        "pdf",
+        help="Generate PDF CV via Chrome headless (default: ~/Downloads/cv-sina-heshmati.pdf)",
+    )
+    p.add_argument("--output", "-o", default=None, metavar="FILE")
+    p.set_defaults(func=cmd_cv_pdf)
+
+    cv_parser.set_defaults(func=lambda args: cv_parser.print_help() or 0)
+
     # ── Lutino commands ───────────────────────────────────────────────────────
     try:
         from .lutino import add_lutino_parser
@@ -6549,6 +6734,97 @@ def cmd_mcp_call(args) -> int:
         print(f"error: --params is not valid JSON: {exc}", file=sys.stderr)
         return 1
     call_tool(args.db, args.tool, params)
+    return 0
+
+
+# ── graph handlers ───────────────────────────────────────────────────────────
+
+def cmd_graph_publish(args) -> int:
+    from .graph import publish
+    publish(
+        graph_root=getattr(args, "graph", None),
+        out_dir=getattr(args, "out", None),
+        graph_name=getattr(args, "name", "kern"),
+    )
+    return 0
+
+
+def cmd_graph_rdf(args) -> int:
+    import sys
+    from .graph import _graph_rdf
+    from pathlib import Path as _P
+    src = _P(getattr(args, "graph", None) or _P.home() / "ws" / "ls" / "kern").expanduser()
+    print(_graph_rdf(src, getattr(args, "name", "kern"), []))
+    return 0
+
+
+# ── mime handlers ─────────────────────────────────────────────────────────────
+
+def cmd_mime_html(args) -> int:
+    from .mime_xml import mime_capabilities_html
+    print(mime_capabilities_html())
+    return 0
+
+
+def cmd_mime_xml(args) -> int:
+    import sys
+    from pathlib import Path as _P
+    from .mime_xml import tree_to_xml, file_to_xml
+    root = _P(getattr(args, "root", ".")).expanduser()
+    output = getattr(args, "out", None)
+    xml = tree_to_xml(root)
+    if output:
+        _P(output).write_text(xml, encoding="utf-8")
+        print(f"MIME XML tree → {output}")
+    else:
+        print(xml)
+    return 0
+
+
+def cmd_mime_file(args) -> int:
+    from pathlib import Path as _P
+    from .mime_xml import file_to_xml
+    print(file_to_xml(_P(args.path)))
+    return 0
+
+
+# ── serve handlers ───────────────────────────────────────────────────────────
+
+def cmd_serve(args) -> int:
+    from .cv import serve
+    serve(port=getattr(args, "port", 4242), webroot=getattr(args, "webroot", None))
+    return 0
+
+
+# ── cv handlers ──────────────────────────────────────────────────────────────
+
+def cmd_cv_serve(args) -> int:
+    from .cv import serve
+    serve(port=getattr(args, "port", 4242), webroot=getattr(args, "webroot", None))
+    return 0
+
+
+def cmd_cv_html(args) -> int:
+    from .cv import html
+    html(output=getattr(args, "output", None))
+    return 0
+
+
+def cmd_cv_md(args) -> int:
+    from .cv import md
+    md(output=getattr(args, "output", None))
+    return 0
+
+
+def cmd_cv_rtf(args) -> int:
+    from .cv import rtf
+    rtf(output=getattr(args, "output", None))
+    return 0
+
+
+def cmd_cv_pdf(args) -> int:
+    from .cv import pdf
+    pdf(output=getattr(args, "output", None))
     return 0
 
 
