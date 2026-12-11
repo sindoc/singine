@@ -27,6 +27,10 @@ singine-wp \- run the latest WordPress in Docker, install plugins into it, and d
 \fIDIR\fR
 [\fB--activate\fR]
 .PP
+.B singine wp theme
+\fIDIR\fR
+[\fB--activate\fR]
+.PP
 .B singine wp cli
 [\fB--\fR]
 \fIWP-CLI-ARGS\fR...
@@ -118,6 +122,18 @@ header, as WordPress requires.
 With
 .BR --activate ,
 the plugin is then activated through WP-CLI. This needs an installed site.
+.TP
+.B theme \fIDIR\fR
+The same for a theme: the folder is copied to
+.BI wp-content/themes/ SLUG /\fR,
+and must contain a
+.I style.css
+with a
+.B Theme Name:
+header. A child theme also needs its parent installed.
+With
+.BR --activate ,
+it becomes the site's theme.
 .TP
 .B cli \fIARGS\fR...
 Run
