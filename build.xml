@@ -1,14 +1,3 @@
-<project name="singine" default="photo-test">
-  <target name="photo-test">
-    <exec executable="python3" failonerror="true">
-      <arg value="-m"/>
-      <arg value="unittest"/>
-      <arg value="py.tests.test_photo"/>
-      <arg value="-v"/>
-    </exec>
-  </target>
-
-  <target name="test" depends="photo-test"/>
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   build.xml — Logseq graph → static SPA publisher
@@ -683,12 +672,13 @@ Examples
     a conflicting git merge.
 
     Strategy values:
-      mothership-wins  — git checkout --ours FILE  + git add + commit
-      vessel-wins      — git checkout --theirs FILE + git add + commit
+      mothership-wins  — git checkout, ours option, FILE + git add + commit
+      vessel-wins      — git checkout, theirs option, FILE + git add + commit
       manual           — fail loudly; do not touch unmerged files
 
     POSIX guarantee:
-      git checkout --ours / --theirs is git core; works on BSD + GNU/Linux.
+      git checkout's ours/theirs options are git core; works on BSD + GNU/Linux.
+      (Written without the double hyphen: XML comments may not contain one.)
       No shell=true; no GNU-specific flags.
 
     NOTE: designed for git merge workflows only.
@@ -1049,5 +1039,18 @@ Examples
 
   </target>
 
+  <!-- ── CI ───────────────────────────────────────────────────────────────────
+       GitHub Actions runs `ant test` (.github/workflows/ant.yml), never the
+       default target, which publishes the Logseq graph. -->
+  <target name="photo-test" description="Run the photo unit tests">
+    <exec executable="python3" failonerror="true">
+      <arg value="-m"/>
+      <arg value="unittest"/>
+      <arg value="py.tests.test_photo"/>
+      <arg value="-v"/>
+    </exec>
+  </target>
+
+  <target name="test" depends="photo-test" description="Tests run by CI"/>
 
 </project>

@@ -1,3 +1,4 @@
+import shutil
 import types
 import tempfile
 import unittest
@@ -48,6 +49,7 @@ class PhotoTest(unittest.TestCase):
             self.assertTrue(Path(payload["activity_path"]).exists())
             self.assertIn("activity-photo-export-review-01", Path(payload["activity_path"]).read_text(encoding="utf-8"))
 
+    @unittest.skipUnless(shutil.which("magick"), "needs ImageMagick 7 (magick) on PATH")
     def test_export_city_review_uses_fixture_and_writes_manifest(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             case = create_photo_test_case(Path(tmpdir) / "case")
