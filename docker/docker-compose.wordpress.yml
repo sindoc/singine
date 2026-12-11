@@ -1,0 +1,109 @@
+# docker-compose.wordpress.yml — singine WordPress stack
+# Latest official WordPress (Apache + PHP) backed by MariaDB LTS.
+#
+# Start:  make wp-up        (pulls the newest images, then starts)
+# Stop:   make wp-down      (keeps data volumes)
+# Logs:   make wp-logs
+# Or:     docker compose -f docker/docker-compose.wordpress.yml up -d --pull always
+#
+# Site:   http://localhost:8088   (override with WP_PORT)
+#
+# Ports are bound to 127.0.0.1 only: this is a local dev stack.
+# Override credentials via env (WP_DB_PASSWORD, WP_DB_ROOT_PASSWORD) for anything shared.
+
+name: singine-wordpress
+
+services:
+
+  # ── singine-wordpress-db: MariaDB LTS ───────────────────────────────────────
+  singine-wordpress-db:
+    image: mariadb:lts
+    container_name: singine-wordpress-db
+    restart: unless-stopped
+
+    environment:
+      MARIADB_DATABASE:      "${WP_DB_NAME:-wordpress}"
+      MARIADB_USER:          "${WP_DB_USER:-wordpress}"
+      MARIADB_PASSWORD:      "${WP_DB_PASSWORD:-singinewp}"
+      MARIADB_ROOT_PASSWORD: "${WP_DB_ROOT_PASSWORD:-singinewproot}"
+
+    volumes:
+      - singine-wordpress-db:/var/lib/mysql
+
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+    labels:
+      singine.uri: "urn:singine:wordpress:db"
+
+  # ── singine-wordpress: WordPress latest ─────────────────────────────────────
+  singine-wordpress:
+    image: wordpress:latest
+    container_name: singine-wordpress
+    restart: unless-stopped
+
+    environment:
+      WORDPRESS_DB_HOST:     "singine-wordpress-db"
+      WORDPRESS_DB_NAME:     "${WP_DB_NAME:-wordpress}"
+      WORDPRESS_DB_USER:     "${WP_DB_USER:-wordpress}"
+      WORDPRESS_DB_PASSWORD: "${WP_DB_PASSWORD:-singinewp}"
+
+    ports:
+      - "127.0.0.1:${WP_PORT:-8088}:80"
+
+    volumes:
+      - singine-wordpress-html:/var/www/html
+
+    depends_on:
+      singine-wordpress-db:
+        condition: service_healthy
+
+    healthcheck:
+      test: ["CMD-SHELL", "curl -so /dev/null http://localhost/wp-login.php || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+    labels:
+      singine.uri: "urn:singine:wordpress:http"
+
+  # ── singine-wordpress-cli: WP-CLI, run on demand ────────────────────────────
+  # Not started by `up` (profile "cli"). Used by `singine wp cli …` and
+  # `singine wp plugin … --activate`:
+  #   docker compose -f docker/docker-compose.wordpress.yml run --rm singine-wordpress-cli wp plugin list
+  singine-wordpress-cli:
+    image: wordpress:cli
+    profiles: ["cli"]
+    # www-data in the Debian-based wordpress image is 33; the Alpine CLI image's is 82.
+    user: "33:33"
+
+    environment:
+      WORDPRESS_DB_HOST:     "singine-wordpress-db"
+      WORDPRESS_DB_NAME:     "${WP_DB_NAME:-wordpress}"
+      WORDPRESS_DB_USER:     "${WP_DB_USER:-wordpress}"
+      WORDPRESS_DB_PASSWORD: "${WP_DB_PASSWORD:-singinewp}"
+      HOME:                  "/tmp"
+      WP_CLI_CACHE_DIR:      "/tmp/wp-cli-cache"
+
+    volumes:
+      - singine-wordpress-html:/var/www/html
+
+    depends_on:
+      singine-wordpress-db:
+        condition: service_healthy
+
+    labels:
+      singine.uri: "urn:singine:wordpress:cli"
+
+volumes:
+  singine-wordpress-db:
+    labels:
+      singine.uri: "urn:singine:wordpress:db-data"
+  singine-wordpress-html:
+    labels:
+      singine.uri: "urn:singine:wordpress:html"
