@@ -1,0 +1,254 @@
+.TH SINGINE-WP 1 "2026-12-11" "singine 0.2.0" "User Commands"
+.SH NAME
+singine-wp \- run the latest WordPress in Docker, install plugins into it, and drive it with WP-CLI
+.SH SYNOPSIS
+.B singine wp up
+[\fB--port\fR \fIN\fR]
+[\fB--no-pull\fR]
+.PP
+.B singine wp down
+[\fB--volumes\fR]
+.PP
+.B singine wp status
+[\fB--port\fR \fIN\fR]
+[\fB--json\fR]
+.PP
+.B singine wp version
+.PP
+.B singine wp logs
+[\fB-f\fR]
+.PP
+.B singine wp publish
+\fIDIR\fR
+[\fB--path\fR \fISUBPATH\fR]
+[\fB--port\fR \fIN\fR]
+.PP
+.B singine wp plugin
+\fIDIR\fR
+[\fB--activate\fR]
+.PP
+.B singine wp cli
+[\fB--\fR]
+\fIWP-CLI-ARGS\fR...
+.SH DESCRIPTION
+.B singine wp
+manages a local WordPress stack defined in
+.IR docker/docker-compose.wordpress.yml :
+the official
+.B wordpress:latest
+image (Apache and PHP) backed by
+.BR mariadb:lts .
+The site listens on
+.B 127.0.0.1
+only, on port 8088 by default.
+.PP
+WordPress core and
+.I wp-content
+live in the Docker volume
+.BR singine-wordpress-html ,
+and the database lives in
+.BR singine-wordpress-db .
+Nothing in the site is bind-mounted from the host.
+Content reaches the site by copying:
+.B publish
+copies static files and
+.B plugin
+copies a plugin.
+Each copy replaces its target completely, so running the command again after an edit is
+the way to refresh the site.
+.PP
+WP-CLI runs in a throwaway
+.B wordpress:cli
+container
+.RB ( singine-wordpress-cli ,
+compose profile
+.BR cli ).
+It shares the site volume and database and runs as uid 33
+.RB ( www-data
+in the Debian-based site image), so files it writes stay editable by WordPress.
+It is never started by
+.BR up .
+.SH COMMANDS
+.TP
+.B up
+Pull the newest images (unless
+.BR --no-pull ),
+start the stack, and wait until both containers report healthy.
+Prints the WordPress version and URL.
+A new database still needs the WordPress installer: run it in the browser, or with
+.B singine wp cli core install
+(see EXAMPLES).
+.TP
+.B down
+Stop and remove the containers.
+Data volumes are kept unless
+.B --volumes
+is given, which deletes the database and the site.
+.TP
+.B status
+List the stack's containers, the site URL and the WordPress version.
+.B --json
+prints the same as one JSON object.
+.TP
+.B version
+Print the running WordPress version, e.g.
+.BR 7.2 .
+Exits 1 if the site container is not running.
+.TP
+.B logs
+Show the last 100 log lines, or follow them with
+.BR -f .
+.TP
+.B publish \fIDIR\fR
+Copy a directory of static files (for example a SilkPage build) to
+.BI / SUBPATH /
+under the site root (default
+.BR silkpage ).
+.TP
+.B plugin \fIDIR\fR
+Install or refresh a plugin from its source folder.
+The folder's name becomes the plugin slug, and the folder is copied to
+.BI wp-content/plugins/ SLUG /\fR.
+.I DIR
+must contain a top-level
+.I .php
+file with a
+.B Plugin Name:
+header, as WordPress requires.
+With
+.BR --activate ,
+the plugin is then activated through WP-CLI. This needs an installed site.
+.TP
+.B cli \fIARGS\fR...
+Run
+.B wp
+.I ARGS
+against the site and pass its output and exit status through.
+Paths are relative to the site root
+.RI ( /var/www/html ).
+Put
+.B --
+before arguments that start with a dash, so that singine does not read them as its own.
+.SH OPTIONS
+.TP
+.BI --port " N"
+Host port of the site. Defaults to
+.B $WP_PORT
+or 8088.
+.SH ENVIRONMENT
+.TP
+.B WP_PORT
+Host port (default 8088).
+.TP
+.BR WP_DB_NAME ", " WP_DB_USER ", " WP_DB_PASSWORD ", " WP_DB_ROOT_PASSWORD
+Database settings. The defaults are for local use only. Set your own for any shared machine.
+.SH EXIT STATUS
+0 on success.
+1 if Docker or Compose v2 is missing, the stack is not running, or the step fails.
+.B cli
+exits with WP-CLI's status.
+.SH EXAMPLES
+Start a fresh site and install it:
+.PP
+.nf
+.RS
+singine wp up
+singine wp cli core install \-\-url=http://localhost:8088 \-\-title=Dociito \e
+    \-\-admin_user=admin \-\-admin_password=\fIsecret\fR \-\-admin_email=admin@example.test \-\-skip\-email
+.RE
+.fi
+.PP
+Install the Dociito plugin, then print its content model as TSV and keep only relation fields:
+.PP
+.nf
+.RS
+singine wp plugin ~/ws/dociito.com/wp-content/plugins/dociito-core \-\-activate
+singine wp cli dociito model | awk \-F'\et' '$5 == "relation"'
+.RE
+.fi
+.PP
+Check that no published before/after case lacks patient consent (exits 1 if one does):
+.PP
+.nf
+.RS
+singine wp cli dociito consent
+.RE
+.fi
+.PP
+Use WP-CLI options that begin with a dash:
+.PP
+.nf
+.RS
+singine wp cli \-\- \-\-info
+singine wp cli post list \-\-post_type=dociito_procedure \-\-format=csv
+.RE
+.fi
+.SH WHERE CODE LIVES
+WordPress work is split across three repositories by responsibility.
+Put each new file into the repository that owns its responsibility:
+.TP
+.B singine \fR(execution engine, this repository)\fR
+How code runs, and the checks around it: the Docker stack, getting
+plugins and static builds into the site, WP-CLI access, and governance gates.
+Files:
+.IR docker/docker-compose.wordpress.yml ,
+.IR singine/wp.py ,
+the
+.B wp-*
+targets in
+.IR docker/Makefile ,
+this page.
+singine never contains a client's plugin, theme or content.
+.TP
+.B silkpage \fR(content engine)\fR
+How content is modelled and published: the convention for declaring a site's
+post types, taxonomies and fields as configuration, theme and translation
+conventions, and static builds that
+.B singine wp publish
+copies into a site.
+Shared content-model code moves here once a second site needs it.
+See
+.BR silkpage-wordpress (7).
+.TP
+.B one repository per client \fR(for example dociito)\fR
+The deliverable the client will own:
+.I wp-content/plugins/<client>-core
+(content model),
+.I wp-content/themes/<client>
+(presentation), and project documents.
+It must install on any WordPress without singine or silkpage present.
+.PP
+The working rules:
+.IP \(bu 2
+Every action on a site goes through
+.BR "singine wp" ,
+so it runs in one known place with one known set of credentials, and so it
+can be scripted and reviewed.
+.IP \(bu 2
+Plugins are deployed from a source folder with
+.BR "singine wp plugin" .
+Nobody edits files inside the container by hand.
+.IP \(bu 2
+Governance checks are WP-CLI commands that print TSV and exit non-zero when a
+rule is broken, so they can gate a release. For example,
+.B singine wp cli dociito consent
+fails if a published before/after case lacks recorded patient consent.
+.IP \(bu 2
+The stack binds to 127.0.0.1 and its default passwords are for local use only.
+Staging and production credentials come from the environment, never from the
+repository.
+.SH FILES
+.TP
+.I docker/docker-compose.wordpress.yml
+The stack: services singine-wordpress-db, singine-wordpress, singine-wordpress-cli.
+.TP
+.I singine/wp.py
+This command.
+.SH SEE ALSO
+.BR singine (1),
+.BR silkpage (1),
+.BR silkpage-wordpress (7),
+.BR docker-compose (1),
+.UR https://developer.wordpress.org/cli/commands/
+WP-CLI commands
+.UE
