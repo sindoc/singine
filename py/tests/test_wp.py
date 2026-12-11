@@ -56,6 +56,21 @@ class WpCommandTest(unittest.TestCase):
         self.assertIn("Plugin Name", out)
         run.assert_not_called()
 
+    def test_theme_needs_a_style_css_with_a_theme_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertIsNone(wp._theme_header(root))
+            (root / "style.css").write_text("/*\nTheme Name: Client\nTemplate: twentytwentyfive\n*/\n")
+            self.assertEqual(wp._theme_header(root), root / "style.css")
+
+    def test_theme_without_header_is_refused_before_touching_docker(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("singine.wp._run") as run:
+            (Path(tmp) / "style.css").write_text("body {}\n")
+            code, out = self._run("wp", "theme", tmp)
+        self.assertEqual(code, 1)
+        self.assertIn("Theme Name", out)
+        run.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
