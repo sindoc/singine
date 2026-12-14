@@ -5726,6 +5726,10 @@ def build_parser() -> argparse.ArgumentParser:
     from .inbox_intake import register as register_inbox
     register_inbox(sub)
 
+    # file-review site (parked branch, not for merging)
+    from .review_site import register as register_review
+    register_review(sub)
+
     # ── transfer — sync, ssh, sftp, queue, stack, structure, XML processing ─
     from .transfer import (
         cmd_transfer_sync, cmd_transfer_ssh, cmd_transfer_sftp,
