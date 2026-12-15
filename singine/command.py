@@ -5713,6 +5713,19 @@ def build_parser() -> argparse.ArgumentParser:
     photo_test_case.add_argument("--json", action="store_true")
     photo_test_case.set_defaults(func=cmd_photo_test_case)
 
+    # triage pipeline: index | hash | group | page | serve | archive | verify | purge
+    from .photo_triage import register as register_photo_triage
+    register_photo_triage(photo_sub)
+
+    # Dropbox /00-RAW intake: raw-index | raw-thumbs | raw-plan, plus
+    # `singine dropbox …` (connector) and `singine inbox …` (email exports)
+    from .photo_raw import register as register_photo_raw
+    register_photo_raw(photo_sub)
+    from .dropbox_bridge import register as register_dropbox
+    register_dropbox(sub)
+    from .inbox_intake import register as register_inbox
+    register_inbox(sub)
+
     # ── transfer — sync, ssh, sftp, queue, stack, structure, XML processing ─
     from .transfer import (
         cmd_transfer_sync, cmd_transfer_ssh, cmd_transfer_sftp,
