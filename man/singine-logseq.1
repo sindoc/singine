@@ -25,6 +25,10 @@ singine-logseq \- inspect Logseq graphs and export them to Org and XML
 [\fB--elisp-load-path\fR \fIDIR\fR]
 [\fB--emacs-bin\fR \fIPROGRAM\fR]
 [\fB--limit\fR \fIN\fR] [\fB--pages-only\fR | \fB--journals-only\fR] [\fB--json\fR]
+.PP
+.B singine logseq export-docbook
+\fB--graph\fR \fINAME-OR-PATH\fR
+\fB--output\fR \fIDIR\fR [\fB--json\fR]
 .SH DESCRIPTION
 The
 .B logseq
@@ -77,6 +81,14 @@ This is intended as the hand-off point to Emacs and Org mode tooling.
 Generate an Org document and then invoke Emacs in batch mode to call Norman
 Walsh's \fBom-to-xml.el\fR from the \fBorg-to-xml\fR project. Singine also
 adds extra Emacs load paths for dependencies such as \fBorg-ml\fR.
+.TP
+.B export-docbook
+Write the graph's public pages as a SilkPage site: \fIlayout.xml\fR for the
+navigation, \fIgraph.xml\fR for the pages and the links between them, and one
+DocBook \fIpages/ID.xml\fR per page. \fBpublic:: false\fR always keeps a page
+out; unless the graph sets \fB:publishing/all-pages-public? true\fR, a page
+needs \fBpublic:: true\fR. Journals are not exported. \fBsilkpage graph\fR runs
+this command and builds the website.
 .SH EXAMPLES
 .nf
 singine logseq inspect
@@ -94,6 +106,7 @@ singine logseq export-xml \\
   --om-to-xml-repo /Users/skh/ws/git/codeberg/ndw/org-to-xml \\
   --elisp-load-path /Users/skh/ws/git/github/ndwarshuis/org-ml \\
   --json
+singine logseq export-docbook --graph ~/ws/ai --output /tmp/ai-xml
 .fi
 .SH SEE ALSO
 .BR singine (1),

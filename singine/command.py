@@ -5454,6 +5454,13 @@ def build_parser() -> argparse.ArgumentParser:
     logseq_export_xml.add_argument("--json", action="store_true", help="Emit JSON")
     logseq_export_xml.set_defaults(func=cmd_logseq_export_xml)
 
+    from .logseq_docbook import cmd_logseq_export_docbook
+    logseq_export_docbook = logseq_sub.add_parser("export-docbook", help="Export a graph's public pages as a SilkPage site in DocBook XML")
+    logseq_export_docbook.add_argument("--graph", required=True, help="Graph name or path")
+    logseq_export_docbook.add_argument("--output", required=True, help="Directory for layout.xml, graph.xml and pages/")
+    logseq_export_docbook.add_argument("--json", action="store_true", help="Emit JSON")
+    logseq_export_docbook.set_defaults(func=cmd_logseq_export_docbook)
+
     snapshot_parser = sub.add_parser("snapshot", help="Persist a full Singine runtime, server, and Logseq context snapshot")
     snapshot_sub = snapshot_parser.add_subparsers(dest="snapshot_subcommand")
     snapshot_parser.set_defaults(func=lambda a: (snapshot_parser.print_help(), 1)[1])
