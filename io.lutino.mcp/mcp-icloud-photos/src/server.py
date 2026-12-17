@@ -42,8 +42,7 @@ from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP(
     name="singine-icloud-photos",
-    version="0.1.0",
-    description=(
+    instructions=(
         "iCloud Photos via osxphotos: query, export originals, generate SHA-256 verified "
         "deletion manifests. Deleting via this server removes photos from iCloud and all "
         "connected devices (iPhone, iPad) automatically."
