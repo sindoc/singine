@@ -6524,6 +6524,10 @@ def build_parser() -> argparse.ArgumentParser:
     from .py_env import add_py_parser
     add_py_parser(sub)
 
+    # ── up | down | signal | topics | mandate | act ───────────────────────────
+    from .governance import add_governance_parsers
+    add_governance_parsers(sub)
+
     return parser
 
 
