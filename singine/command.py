@@ -118,7 +118,20 @@ def installed_man_path(prefix: Path) -> Path:
     return prefix / "share" / "man" / "man1"
 
 
-def launcher_script(repo_root: Path) -> str:
+def launcher_python() -> str:
+    """Absolute interpreter for the launcher: the `singine py launcher` pin,
+    else the interpreter running this install. Never a bare `python3`, so
+    singine does not change Python when PATH does."""
+    try:
+        from .py_env import pinned_launcher_python
+        pinned = pinned_launcher_python()
+    except ImportError:
+        pinned = None
+    return pinned or sys.executable
+
+
+def launcher_script(repo_root: Path, python: Optional[str] = None) -> str:
+    python = python or launcher_python()
     return f"""#!/bin/sh
 REPO_ROOT="{repo_root}"
 if [ -n "$PYTHONPATH" ]; then
@@ -127,7 +140,7 @@ else
   PYTHONPATH="$REPO_ROOT"
 fi
 export PYTHONPATH
-exec python3 -m singine.command "$@"
+exec {python} -m singine.command "$@"
 """
 
 
@@ -5454,6 +5467,13 @@ def build_parser() -> argparse.ArgumentParser:
     logseq_export_xml.add_argument("--json", action="store_true", help="Emit JSON")
     logseq_export_xml.set_defaults(func=cmd_logseq_export_xml)
 
+    from .logseq_docbook import cmd_logseq_export_docbook
+    logseq_export_docbook = logseq_sub.add_parser("export-docbook", help="Export a graph's public pages as a SilkPage site in DocBook XML")
+    logseq_export_docbook.add_argument("--graph", required=True, help="Graph name or path")
+    logseq_export_docbook.add_argument("--output", required=True, help="Directory for layout.xml, graph.xml and pages/")
+    logseq_export_docbook.add_argument("--json", action="store_true", help="Emit JSON")
+    logseq_export_docbook.set_defaults(func=cmd_logseq_export_docbook)
+
     snapshot_parser = sub.add_parser("snapshot", help="Persist a full Singine runtime, server, and Logseq context snapshot")
     snapshot_sub = snapshot_parser.add_subparsers(dest="snapshot_subcommand")
     snapshot_parser.set_defaults(func=lambda a: (snapshot_parser.print_help(), 1)[1])
@@ -6499,6 +6519,14 @@ def build_parser() -> argparse.ArgumentParser:
         add_lutino_parser(sub)
     except ImportError:
         pass
+
+    # ── Python interpreters / venvs / pip ─────────────────────────────────────
+    from .py_env import add_py_parser
+    add_py_parser(sub)
+
+    # ── up | down | signal | topics | mandate | act ───────────────────────────
+    from .governance import add_governance_parsers
+    add_governance_parsers(sub)
 
     return parser
 

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://singine.local/schema/message",
+  "title": "Decision Hub message",
+  "description": "A CloudEvents 1.0 event with a watermark from singine and a proof from its sender. The schema checks the shape; only a verifier checks the signatures.",
+  "type": "object",
+  "required": ["specversion", "id", "source", "recipient", "type", "time", "subject", "datacontenttype", "watermark", "proof"],
+  "properties": {
+    "specversion": { "const": "1.0" },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,64}$" },
+    "source": { "$ref": "#/$defs/party", "description": "Who wrote and signed it." },
+    "recipient": { "$ref": "#/$defs/party", "description": "Who it is for." },
+    "type": { "type": "string", "pattern": "^[a-z0-9]+(\\.[a-z0-9-]+){1,9}$" },
+    "time": { "type": "string", "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ$" },
+    "subject": { "type": "string", "pattern": "^[0-9a-f]{16}$", "description": "Id of the topic that justifies it." },
+    "datacontenttype": { "type": "string", "description": "Media type of the payload." },
+    "correlationid": { "type": "string", "description": "Id of the message this one answers or belongs with." },
+    "collibraasset": { "type": "string", "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$" },
+    "watermark": { "$ref": "#/$defs/jws", "description": "Signed by singine: the authority behind the message." },
+    "proof": { "$ref": "#/$defs/jws", "description": "Signed by the source: every other attribute, and the payload's digest." },
+    "data": { "type": "string", "description": "Payload that is UTF-8 text, XML included." },
+    "data_base64": { "type": "string", "contentEncoding": "base64", "description": "Any other payload, JSON included." }
+  },
+  "oneOf": [{ "required": ["data"] }, { "required": ["data_base64"] }],
+  "patternProperties": { "^[a-z0-9]{1,20}$": { "type": "string" } },
+  "unevaluatedProperties": false,
+  "$defs": {
+    "party": { "type": "string", "pattern": "^https://singine\\.local/party/[a-z][a-z0-9-]{0,30}$" },
+    "jws": { "type": "string", "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$" }
+  }
+}

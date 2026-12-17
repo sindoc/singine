@@ -32,8 +32,7 @@ from mcp.server.fastmcp import FastMCP
 
 mcp = FastMCP(
     name="singine-photo",
-    version="0.1.0",
-    description=(
+    instructions=(
         "Photo classification: enroll faces, recognize people in photos, "
         "analyze scenes with Gemma 3, and produce archival decisions."
     ),

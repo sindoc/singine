@@ -10,6 +10,7 @@ a SilkPage build) into the running site.
     singine wp logs [-f]
     singine wp publish <dir> [--path silkpage]
     singine wp plugin <dir> [--activate]   # install a plugin from a source folder
+    singine wp theme <dir> [--activate]    # install a theme from a source folder
     singine wp cli <wp-cli args...>        # e.g. singine wp cli plugin list
     singine wp down [--volumes]
 """
@@ -170,6 +171,21 @@ def _plugin_header(src: Path) -> Optional[Path]:
     return None
 
 
+def _theme_header(src: Path) -> Optional[Path]:
+    """style.css with a 'Theme Name:' header, as WordPress requires of a theme."""
+    css = src / "style.css"
+    if css.is_file() and "Theme Name:" in css.read_text(encoding="utf-8", errors="replace")[:8192]:
+        return css
+    return None
+
+
+# kind → (finder, wp-content folder, header named in errors, WP-CLI activation)
+_EXTENSIONS = {
+    "plugin": (_plugin_header, "plugins", "a top-level .php file with a 'Plugin Name:' header", ["plugin", "activate"]),
+    "theme": (_theme_header, "themes", "a style.css with a 'Theme Name:' header", ["theme", "activate"]),
+}
+
+
 def cmd_wp_publish(args: argparse.Namespace) -> int:
     src = Path(args.source).expanduser().resolve()
     if not src.is_dir():
@@ -188,29 +204,38 @@ def cmd_wp_publish(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_wp_plugin(args: argparse.Namespace) -> int:
+def _install_extension(args: argparse.Namespace, kind: str) -> int:
+    finder, folder, header, activate = _EXTENSIONS[kind]
+    label = f"wp {kind}"
     src = Path(args.source).expanduser().resolve()
     if not src.is_dir():
-        print(f"[wp plugin] not a directory: {src}")
+        print(f"[{label}] not a directory: {src}")
         return 1
-    main_file = _plugin_header(src)
-    if main_file is None:
-        print(f"[wp plugin] no top-level .php file with a 'Plugin Name:' header in {src}")
+    if finder(src) is None:
+        print(f"[{label}] no {header} in {src}")
         return 1
     if _wp_version() is None:
-        print("[wp plugin] WordPress container is not running — run: singine wp up")
+        print(f"[{label}] WordPress container is not running — run: singine wp up")
         return 1
     slug = src.name
-    if not _replace_dir(src, f"{WEBROOT}/wp-content/plugins/{slug}", "wp plugin"):
+    if not _replace_dir(src, f"{WEBROOT}/wp-content/{folder}/{slug}", label):
         return 1
-    print(f"[wp plugin] {src} → wp-content/plugins/{slug}/")
+    print(f"[{label}] {src} → wp-content/{folder}/{slug}/")
     if not args.activate:
         return 0
-    result = _wp_cli(args, ["plugin", "activate", slug])
+    result = _wp_cli(args, [*activate, slug])
     if result is None or result.returncode != 0:
-        print("[wp plugin] activation failed; is the site installed? try: singine wp cli core is-installed")
+        print(f"[{label}] activation failed; is the site installed? try: singine wp cli core is-installed")
         return 1
     return 0
+
+
+def cmd_wp_plugin(args: argparse.Namespace) -> int:
+    return _install_extension(args, "plugin")
+
+
+def cmd_wp_theme(args: argparse.Namespace) -> int:
+    return _install_extension(args, "theme")
 
 
 def cmd_wp_cli(args: argparse.Namespace) -> int:
@@ -263,6 +288,11 @@ def add_wp_parser(sub: argparse._SubParsersAction) -> None:
     plugin.add_argument("source", help="Plugin folder; its name becomes the plugin slug, e.g. .../dociito-core")
     plugin.add_argument("--activate", action="store_true", help="Activate it with WP-CLI after copying")
     plugin.set_defaults(func=cmd_wp_plugin)
+
+    theme = wp_sub.add_parser("theme", help="Install (or refresh) a theme from a source folder into the site")
+    theme.add_argument("source", help="Theme folder (with style.css); its name becomes the theme slug")
+    theme.add_argument("--activate", action="store_true", help="Activate it with WP-CLI after copying")
+    theme.set_defaults(func=cmd_wp_theme)
 
     cli = wp_sub.add_parser("cli", help="Run any WP-CLI command against the site",
                             description="Everything after 'cli' is passed to wp. Use '--' before wp's own --options.")

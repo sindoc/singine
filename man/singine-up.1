@@ -1,0 +1,159 @@
+.TH SINGINE-UP 1 "2026-12-17" "singine 0.2.0" "User Commands"
+.SH NAME
+singine-up, singine-down, singine-signal, singine-topics, singine-mandate, singine-act, singine-message, singine-cert \- governed actions, served by silkpage
+.SH SYNOPSIS
+.B singine up
+[\fB--port\fR \fIN\fR]
+.B && silkpage serve
+[\fIDIR\fR]
+.PP
+.B singine signal
+\fIMANDATE\fR \fISTRENGTH\fR
+.PP
+.B silkpage request
+\fITOPIC-ID\fR \fIACTION\fR
+.B | singine mandate | singine act | silkpage render
+> \fIFILE.html\fR
+.PP
+.B singine topics
+.PP
+.B singine message
+.BR send | list | read | receive | verify | retry
+.PP
+.B singine cert
+.BR root | list | issue | revoke
+.PP
+.B singine down
+.SH DESCRIPTION
+Singine is the governance engine and SilkPage the document engine.
+Singine reads topics through the life engine (Racket, run in Docker).
+A topic is live while its mandate has strength above 0.
+Only a live topic can be given a mandate, and only a mandate can start an action.
+SilkPage renders what singine answers, and asks for actions on the reader's behalf.
+.SH COMMANDS
+.TP
+.B up
+Start Docker (colima) if needed, build the life engine, issue certificates, and
+start the governance service on https://localhost:8451.
+Safe to repeat.
+.TP
+.B down
+Stop the governance service.
+Docker keeps running.
+.TP
+.B signal
+Give a mandate strength; 0 parks its topics.
+The service has no equivalent, so SilkPage cannot make a topic legitimate.
+.TP
+.B topics
+Print the topics as XML, each with its id and the actions on offer.
+.TP
+.B mandate
+Read a
+.B <request>
+and print a signed
+.BR <mandate> .
+It names one topic and one action, lasts 15 minutes and works once.
+.TP
+.B act
+Read a mandate, check its signature, expiry and topic, run the action, and print a
+.BR <result> .
+.TP
+.B message send \-\-to \fIPARTY\fP \-\-topic \fITOPIC-ID\fP \fR[\fIFILE\fR]
+Sign a message and deliver it to a party's inbox.
+The topic must be live.
+If the party cannot be reached the message waits in the outbox and the exit
+status is 75;
+.B message retry
+tries again.
+.B silkpage message
+does the same as SilkPage.
+.TP
+.BR "message list" ", " "message read \fIKEY\fP"
+Show the inbox, or one message;
+.B \-\-data
+prints only the payload.
+.B singine inbox
+is a different command, for reviewing email.
+.TP
+.BR "message receive" ", " "message verify"
+Read a message on standard input; check it and store it, or only check it.
+.TP
+.B cert issue \fINAME\fP \fR[\fB\-\-url\fP \fIURL\fR]
+Issue a certificate for another party, such as a Mule or Camel application, and
+print its folder. The URL is its inbox, on this machine.
+.TP
+.B cert revoke \fINAME\fP
+Refuse that party's connections and messages from now on.
+.SH MESSAGES
+A message is a CloudEvents 1.0 JSON event with two signatures: a watermark from
+singine, stating the mandate (and Collibra asset) behind it, and a proof from its
+sender. The standard is on the Decision Hub's "Message standard" page; the schema
+is
+.I schema/message/message.schema.json
+and Java, Camel and Mule examples are in
+.IR examples/messages/ .
+.SH ACTIONS
+All are read-only.
+.TP
+.B git-status
+Branch, uncommitted files, and commits ahead and behind, for each repository.
+.TP
+.B git-log
+The last five commits of each repository.
+.TP
+.B collibra-search
+Collibra assets whose name matches the topic's title.
+Needs
+.B COLLIBRA_BASE_URL
+and
+.B COLLIBRA_TOKEN
+(or
+.B COLLIBRA_USERNAME
+and
+.BR COLLIBRA_PASSWORD )
+in the environment when
+.B singine up
+starts the service.
+.PP
+To add one, write a function in
+.I singine/governance.py
+and list it in
+.BR ACTIONS .
+.SH CERTIFICATES
+.B singine up
+creates the Decision Hub Root, which lasts ten years and can vouch only for
+localhost, and issues one certificate each to singine and SilkPage.
+Trust the root once;
+.B singine cert root
+prints the command.
+The root's private key is
+.IR ~/.singine/governance/tls/root.key .
+Whoever holds it can issue parties.
+Party certificates last 397 days.
+.B singine up
+renews its own two in time; issue the others again by hand.
+.SH FILES
+.TP
+.I ~/.singine/governance/
+Certificates
+.RI ( tls/ ),
+parties and revocations, inbox, outbox, signed mandates, results, and
+.IR ledger.jsonl ,
+which records every signal, mandate, refusal and result.
+.TP
+.I ~/ws/life-engine/data/
+.I topics.csv
+and
+.IR signals.rktd .
+.SH ENVIRONMENT
+.BR SINGINE_GOVERNANCE ,
+.BR SINGINE_LIFE_ENGINE ,
+.B SINGINE_LIFE_DATA
+and
+.B SINGINE_WORKSPACE
+replace the default locations.
+.SH SEE ALSO
+.BR silkpage (1),
+.BR singine-wp (1),
+.BR singine (1)

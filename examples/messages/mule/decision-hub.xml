@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Mule 4 as a party of the Decision Hub. NOT YET RUN in a Mule runtime; the
+     Java class it calls is the one CamelExample uses.
+
+     Add the hub-message jar to the app as a shared library, with the HTTP and
+     Java modules, and set hub.party to the folder printed by:
+         singine cert issue mule (url http://127.0.0.1:8460/inbox) -->
+<mule xmlns="http://www.mulesoft.org/schema/mule/core"
+      xmlns:http="http://www.mulesoft.org/schema/mule/http"
+      xmlns:java="http://www.mulesoft.org/schema/mule/java"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+        http://www.mulesoft.org/schema/mule/java http://www.mulesoft.org/schema/mule/java/current/mule-java.xsd">
+
+  <global-property name="hub.party" value="${user.home}/.singine/governance/tls/mule"/>
+
+  <http:listener-config name="hub-listener">
+    <http:listener-connection host="127.0.0.1" port="8460"/>
+  </http:listener-config>
+
+  <flow name="hub-inbox">
+    <http:listener config-ref="hub-listener" path="/inbox" allowedMethods="POST">
+      <http:response statusCode="#[vars.status default 201]"/>
+      <http:error-response statusCode="403">
+        <http:body><![CDATA[#[output application/json --- {error: error.description}]]]></http:body>
+      </http:error-response>
+    </http:listener>
+
+    <!-- checks both signatures; vars.hub then holds the attributes and the payload -->
+    <java:invoke-static class="io.lutino.hub.HubMessage" method="receive(String, String)" target="hub">
+      <java:args><![CDATA[#[{folder: p('hub.party'), json: payload.^raw as String {encoding: "UTF-8"}}]]]></java:args>
+    </java:invoke-static>
+
+    <set-payload value="#[vars.hub.payload]"/>
+    <logger level="INFO" message="#['$(vars.hub.'type') from $(vars.hub.source), authority $(vars.hub.authority.authority)']"/>
+
+    <!-- your own steps go here: payload is the document that was sent -->
+
+    <set-payload value="#[output application/json --- {}]"/>
+  </flow>
+</mule>

@@ -22,7 +22,8 @@
   (:require [singine.camel.context :as ctx]
             [clojure.tools.logging :as log]
             [clojure.string        :as str]
-            [clojure.java.shell    :as sh])
+            [clojure.java.shell    :as sh]
+            [clojure.data.json     :as json])
   (:import [org.apache.camel.builder RouteBuilder]
            [org.apache.camel Exchange Message]
            [org.apache.camel.model RouteDefinition]
@@ -527,6 +528,35 @@
                          nil))))
           (end))))))
 
+;; ── /clock route: singine.server.clock.show ──────────────────────────────────
+;; Lived time as the main loop sees it: zone, calendars, sun, sleep/awake.
+
+(defn clock-route
+  "HTTP GET /clock — Rails: ClockController#show.
+   Serves (clock-fn) as JSON; clock-fn is singine.server.loop/snapshot
+   bound to the running loop.
+
+   config keys:
+     :http-port (default 8080)
+     :clock-fn  zero-arg fn returning a JSON-friendly map"
+  [{:keys [http-port clock-fn]
+    :or   {http-port 8080}}]
+  (let [from-uri (str "jetty:http://0.0.0.0:" http-port "/clock"
+                      "?httpMethodRestrict=GET"
+                      "&enableCORS=true")]
+    (route-builder
+      (fn [^RouteBuilder rb]
+        (.. rb
+          (from from-uri)
+          (routeId "singine.server.clock.show")
+          (process (proxy [org.apache.camel.Processor] []
+                     (process [ex]
+                       (let [^org.apache.camel.Exchange ex ex]
+                         (.setBody (.getIn ex) (json/write-str (clock-fn)))
+                         (.setHeader (.getIn ex) "Content-Type" "application/json")
+                         nil))))
+          (end))))))
+
 ;; ── Collect all routes ────────────────────────────────────────────────────────
 
 (defn all-routes
@@ -536,7 +566,7 @@
    config keys: union of all individual route configs above.
    dry-run: true → all network I/O replaced with log:/timer: endpoints."
   [config]
-  [(mail-consume-route      config)
+  (cond-> [(mail-consume-route      config)
    (mail-send-route         config)
    (mail-inbound-route      config)
    (edge-http-route         config)
@@ -546,4 +576,5 @@
    (loc-route               config)
    (timez-route             config)
    (scenario-ingest-route   config)
-   (decide-route            config)])
+   (decide-route            config)]
+    (:clock-fn config) (conj (clock-route config))))
