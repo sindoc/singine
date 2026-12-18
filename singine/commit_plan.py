@@ -602,7 +602,8 @@ def verdict(r: dict) -> str:
     if "block" in severities:
         return "blocked"
     open_pr = r["pr"].get("state") == "OPEN"
-    if open_pr and not r["files"] and not r["ahead"] and r["upstream"]:
+    uncommitted = any(not f["committed"] for f in r["files"])
+    if open_pr and not uncommitted and not r["ahead"] and r["upstream"]:
         return "open"
     if "review" in severities or r["pr"].get("failing") or (r["test"] and r["test"]["exit"]):
         return "review"

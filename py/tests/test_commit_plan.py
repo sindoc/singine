@@ -191,6 +191,16 @@ class CommitPlanTest(unittest.TestCase):
             code = c.cmd_merge(args)
         return code, out.getvalue() + err.getvalue()
 
+    def test_verdict_open_once_everything_is_pushed(self):
+        r = {"findings": [], "files": [{"committed": True}], "ahead_base": 1, "ahead": 0, "upstream": "origin/feat/x",
+             "pr": {"state": "OPEN"}, "test": None}
+        self.assertEqual(c.verdict(r), "open")
+        r["files"].append({"committed": False})
+        self.assertEqual(c.verdict(r), "ready")
+        r["files"].pop()
+        r["ahead"] = 1                     # a commit not pushed yet
+        self.assertEqual(c.verdict(r), "ready")
+
     def test_evidence_reads_well_in_markdown(self):
         self.assertEqual(c.evidence_text("#    `singine commit plan`, e.g. --test"), "'singine commit plan', e.g. --test")
         d = ET.fromstring('<r xmlns="urn:singine:commit:1"><evidence line="1"># a comment</evidence>'
