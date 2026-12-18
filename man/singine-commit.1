@@ -22,6 +22,15 @@ singine-commit \- what to commit and push across repositories, in which order, a
 [\fB--force\fR]
 [\fB--ignore-order\fR]
 .PP
+.B singine commit merge
+\fIREPO\fR
+\fB--plan\fR \fIPLAN\fR
+[\fB--method\fR \fBmerge\fR|\fBsquash\fR|\fBrebase\fR]
+[\fB--delete-branch\fR]
+[\fB--yes\fR]
+[\fB--force\fR]
+[\fB--ignore-order\fR]
+.PP
 .B singine commit link
 \fB--plan\fR \fIPLAN\fR
 [\fB--yes\fR]
@@ -127,6 +136,24 @@ or the list of commits, followed by the links across repositories. Each pull
 request is logged in
 .IR ~/.singine/commit/ledger.tsv .
 An open pull request is not opened again: pushing updates it.
+.TP
+.B merge
+Merge the pull request of
+.I REPO
+on GitHub
+.RB ( --method
+merge, squash or rebase; default merge), then refresh the links of the
+others. Refused when the repository changed since the plan, when there is no
+open pull request, when commits here are not pushed, when the pull request is
+a draft, conflicts with its base or has checks still running, when checks fail
+(unless
+.BR --force ),
+or when a repository it needs has work whose pull request is not merged yet
+(unless
+.BR --ignore-order ).
+Without
+.B --yes
+it prints what it would run.
 .TP
 .B link
 For every open pull request of the plan, write a block with

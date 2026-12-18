@@ -28,6 +28,8 @@ FAKE_GH = textwrap.dedent("""\
       "pr create") echo '[{"number": 7, "url": "https://github.com/me/site/pull/7", "state": "OPEN", "body": ""}]' > "$STATE"
                    echo "https://github.com/me/site/pull/7" ;;
       "pr edit") cat > "$STATE.body" ;;
+      "pr view") cat "$STATE.view" 2>/dev/null || echo '{"mergeable": "MERGEABLE", "isDraft": false, "statusCheckRollup": []}' ;;
+      "pr merge") sed 's/"OPEN"/"MERGED"/' "$STATE" > "$STATE.new" && mv "$STATE.new" "$STATE" ;;
     esac
     """)
 
@@ -162,6 +164,38 @@ class CommitPlanTest(unittest.TestCase):
         ledger = (self.tmp / "ledger.tsv").read_text().splitlines()
         self.assertEqual(len(ledger), 2)
         self.assertTrue(ledger[1].endswith("https://github.com/me/site/pull/7"))
+
+        # merge: not before engine, not with failing checks, then for real
+        with patch.dict(os.environ, env), patch.object(c, "LEDGER", self.tmp / "ledger.tsv"):
+            code, text = self.merge("site")
+            self.assertEqual(code, 1)
+            self.assertIn("engine's pull request must be merged first", text)
+            Path(f"{state}.view").write_text('{"mergeable": "MERGEABLE", "isDraft": false, '
+                                             '"statusCheckRollup": [{"conclusion": "FAILURE"}]}')
+            self.assertIn("1 failing check", self.merge("site", "--ignore-order")[1])
+            Path(f"{state}.view").unlink()
+            code, text = self.merge("site", "--ignore-order")
+            self.assertEqual(code, 0, text)
+            self.assertIn("gh pr merge 7 --repo me/site --merge", text)
+            code, text = self.merge("site", "--ignore-order", "--yes")
+            self.assertEqual(code, 0, text)
+        self.assertIn("pr merge 7 --repo me/site --merge", (self.tmp / "gh-state.calls").read_text())
+        self.assertIn('"MERGED"', state.read_text())
+        self.assertTrue((self.tmp / "ledger.tsv").read_text().splitlines()[-1].endswith("pull/7 merged"))
+
+    def merge(self, repo, *extra):
+        args = argparse.Namespace(repo=repo, plan=str(self.out / "plan.xml"), method="merge", delete_branch=False,
+                                  yes="--yes" in extra, force=False, ignore_order="--ignore-order" in extra)
+        out, err = StringIO(), StringIO()
+        with patch("sys.stdout", out), patch("sys.stderr", err):
+            code = c.cmd_merge(args)
+        return code, out.getvalue() + err.getvalue()
+
+    def test_evidence_reads_well_in_markdown(self):
+        self.assertEqual(c.evidence_text("#    `singine commit plan`, e.g. --test"), "'singine commit plan', e.g. --test")
+        d = ET.fromstring('<r xmlns="urn:singine:commit:1"><evidence line="1"># a comment</evidence>'
+                          '<evidence line="9">run it</evidence></r>')
+        self.assertEqual([x.get("line") for x in c.best_evidence(d)], ["9", "1"])
 
     def test_links_block_is_replaced_not_repeated(self):
         body = c.with_links("Intro\n\n" + c.LINKS_START + "\nold\n" + c.LINKS_END + "\n", c.LINKS_START + "\nnew\n" + c.LINKS_END)

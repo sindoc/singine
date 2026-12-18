@@ -4,6 +4,9 @@
     singine commit pr REPO --plan DIR/plan.xml [--yes]
                                         push the branch and open its pull request,
                                         if the repository is still as the plan shows it
+    singine commit merge REPO --plan DIR/plan.xml [--yes]
+                                        merge its pull request, once the ones it
+                                        needs are merged and its checks pass
     singine commit link --plan DIR/plan.xml [--yes]
                                         write "Merge after" and "Needed by" into every
                                         open pull request of the plan, both ways
@@ -84,7 +87,7 @@ JUNK = re.compile(r"(^|/)(\.DS_Store|Thumbs\.db|__pycache__/.*|.*\.py[co]|.*\.cl
                   r"dist/.*|target/.*|.*\.log|.*\.swp|.*~)$")
 WORK_SUFFIXES = (".py", ".clj", ".cljs", ".edn", ".xsl", ".xml", ".rdf", ".sh", ".md", ".java",
                  ".js", ".ts", ".css", ".html", ".json", ".sng", ".rnc", ".sch", ".1")
-NOT_WORK = re.compile(r"(^|/)(\.[^/]+|venv|env|site-packages|node_modules|dist|target|build|tools|"
+NOT_WORK = re.compile(r"(^|/)(\.[^/]+|bak|backups?|venv|env|site-packages|node_modules|dist|target|build|tools|"
                       r"\.git|\.gradle|\.pytest_cache|__pycache__|\.cpcache|\.idea|out)(/|$)")
 
 SEVERITY = {"secret": "block", "secret-file": "block", "conflict": "block",
@@ -802,7 +805,7 @@ def links_block(plan: ET.Element, e: ET.Element, prs: Dict[str, dict]) -> str:
         where = f"{other.get('github')}#{pr['number']}" if pr else f"{other.get('github') or other.get('id')} (no pull request yet)"
         state = " (merged)" if pr and pr["state"] == "MERGED" else ""
         why = "listed in the workspace file" if d.get("source") == "declared" else "; ".join(
-            f"`{x.get('file')}` calls `{(x.text or '').strip()[:80]}`" for x in d.findall(q("evidence"))[:2]) or d.get("source")
+            f"`{x.get('file')}` line {x.get('line')}: `{evidence_text(x.text)}`" for x in best_evidence(d)) or d.get("source")
         lines.append(f"- Merge after {where}{state}: {why}")
     for other in plan.iter(q("repo")):
         if any(d.get("repo") == rid for d in other.findall(q("requires"))):
@@ -812,6 +815,18 @@ def links_block(plan: ET.Element, e: ET.Element, prs: Dict[str, dict]) -> str:
     if not lines:
         return ""
     return "\n".join([LINKS_START, "**Across repositories** (kept up to date by `singine commit link`)", "", *lines, LINKS_END])
+
+
+def evidence_text(text: Optional[str]) -> str:
+    """One line of code for Markdown: no comment marker, no backticks, short."""
+    t = re.sub(r"^\s*(#+|//+|;+|<!--|\*)\s*", "", text or "").replace("`", "'").strip()
+    return t[:80] + ("…" if len(t) > 80 else "")
+
+
+def best_evidence(d: ET.Element) -> List[ET.Element]:
+    """Two lines at most, lines of code before comments."""
+    comment = re.compile(r"^\s*(#|//|;|<!--|\*)")
+    return sorted(d.findall(q("evidence")), key=lambda x: bool(comment.match(x.text or "")))[:2]
 
 
 def with_links(body: str, block: str) -> str:
@@ -891,12 +906,7 @@ def cmd_pr(args) -> int:
     finally:
         os.unlink(body_path)
     pr = live_pr(slug, branch)
-    LEDGER.parent.mkdir(parents=True, exist_ok=True)
-    new = not LEDGER.exists()
-    with LEDGER.open("a", encoding="utf-8") as fh:
-        if new:
-            fh.write("time\trepo\tbranch\tbase\thead\tpull_request\n")
-        fh.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')}\t{slug}\t{branch}\t{base}\t{git(path, 'rev-parse', 'HEAD').strip()}\t{pr.get('url', '')}\n")
+    log_ledger(slug, branch, base, git(path, "rev-parse", "HEAD").strip(), pr.get("url", ""))
     args.yes = True
     return cmd_link(args, plan)
 
@@ -926,6 +936,73 @@ def cmd_link(args, plan: Optional[ET.Element] = None) -> int:
     return 0
 
 
+FAILED = ("FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE")
+RUNNING = ("PENDING", "IN_PROGRESS", "QUEUED", "EXPECTED", "WAITING", "REQUESTED")
+
+
+def log_ledger(slug: str, branch: str, base: str, head: str, what: str) -> None:
+    LEDGER.parent.mkdir(parents=True, exist_ok=True)
+    new = not LEDGER.exists()
+    with LEDGER.open("a", encoding="utf-8") as fh:
+        if new:
+            fh.write("time\trepo\tbranch\tbase\thead\tpull_request\n")
+        fh.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')}\t{slug}\t{branch}\t{base}\t{head}\t{what}\n")
+
+
+def cmd_merge(args) -> int:
+    plan = load_plan(args.plan)
+    e = plan_repo(plan, args.repo)
+    path, slug, rid = Path(e.get("path")), e.get("github"), e.get("id")
+    keep = [x.text or "" for x in e.iter(q("pattern"))]
+    problems = []
+    if signature(path, keep) != e.get("signature"):
+        problems.append("the repository changed since the plan was made: run `singine commit plan` again and look at it")
+    prs = all_prs(plan) if slug else {}
+    pr = prs.get(rid)
+    if not pr or pr["state"] != "OPEN":
+        problems.append("it has no open pull request: run `singine commit pr` first")
+    else:
+        upstream = git(path, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", ok=(0, 128)).strip()
+        if not upstream or git(path, "rev-list", f"{upstream}..HEAD").strip():
+            problems.append("there are commits here that are not pushed: `singine commit pr` pushes them")
+        out = gh("pr", "view", str(pr["number"]), "--repo", slug, "--json", "mergeable,isDraft,statusCheckRollup")
+        view = json.loads(out) if out else {}
+        checks = [c.get("conclusion") or c.get("state") or c.get("status") or "" for c in view.get("statusCheckRollup") or []]
+        if view.get("isDraft"):
+            problems.append(f"#{pr['number']} is a draft")
+        if view.get("mergeable") == "CONFLICTING":
+            problems.append(f"#{pr['number']} conflicts with its base: merge or rebase the base into it first")
+        if any(c in RUNNING for c in checks):
+            problems.append(f"#{pr['number']} has checks still running: wait for them")
+        failing = sum(c in FAILED for c in checks)
+        if failing and not args.force:
+            problems.append(f"#{pr['number']} has {failing} failing check(s)")
+    for d in e.findall(q("requires")):
+        other = plan_repo(plan, d.get("repo"))
+        done = prs.get(other.get("id"), {}).get("state") == "MERGED"
+        if not done and other.get("verdict") != "nothing" and not args.ignore_order:
+            problems.append(f"{d.get('repo')}'s pull request must be merged first: this repository needs it")
+    if problems:
+        for p in problems:
+            print(f"[commit] {rid}: {p}", file=sys.stderr)
+        return 1
+    action = ["gh", "pr", "merge", str(pr["number"]), "--repo", slug, f"--{args.method}"]
+    if args.delete_branch:
+        action.append("--delete-branch")
+    if not args.yes:
+        print("[commit] would run (add --yes to do it):\n  " + " ".join(action))
+        return 0
+    p = subprocess.run(action, capture_output=True, text=True)
+    if p.returncode != 0:
+        print(f"[commit] gh pr merge failed:\n{p.stderr.strip()}", file=sys.stderr)
+        return 1
+    print(f"[commit] {slug}#{pr['number']} merged")
+    b = e.find(q("branch"))
+    log_ledger(slug, b.get("current"), b.get("base"), git(path, "rev-parse", "HEAD").strip(), f"{pr['url']} merged")
+    args.yes = True
+    return cmd_link(args, plan)
+
+
 def add_commit_parser(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("commit", help="What to commit and push across repositories, and in which order")
     p.set_defaults(func=lambda a: (p.print_help(), 1)[1])
@@ -952,6 +1029,17 @@ def add_commit_parser(sub: argparse._SubParsersAction) -> None:
     pr.add_argument("--force", action="store_true", help="Even with findings that block it")
     pr.add_argument("--ignore-order", action="store_true", help="Even before the repositories it needs")
     pr.set_defaults(func=cmd_pr)
+
+    merge = s.add_parser("merge", help="Merge a repository's pull request, after those it needs")
+    merge.add_argument("repo", help="Repository id from the plan")
+    merge.add_argument("--plan", required=True, help="plan.xml")
+    merge.add_argument("--method", choices=("merge", "squash", "rebase"), default="merge",
+                       help="How GitHub merges it (default: merge)")
+    merge.add_argument("--delete-branch", action="store_true", help="Delete the branch afterwards")
+    merge.add_argument("--yes", action="store_true", help="Do it; without this, print what would be done")
+    merge.add_argument("--force", action="store_true", help="Even with failing checks")
+    merge.add_argument("--ignore-order", action="store_true", help="Even before the pull requests it needs are merged")
+    merge.set_defaults(func=cmd_merge)
 
     link = s.add_parser("link", help="Write 'Merge after' and 'Needed by' into the plan's open pull requests")
     link.add_argument("--plan", required=True, help="plan.xml")
