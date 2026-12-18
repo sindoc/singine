@@ -10,6 +10,9 @@
     singine commit link --plan DIR/plan.xml [--yes]
                                         write "Merge after" and "Needed by" into every
                                         open pull request of the plan, both ways
+    singine commit feed --plan DIR/plan.xml
+                                        the plan as an Atom feed: what to decide,
+                                        each with what to do next (commit_feed.py)
 
 The repositories, and what each one needs from the others, are listed in a
 workspace file in RDF/XML (DOAP and DCTerms), by default
@@ -578,8 +581,8 @@ def dependencies(repos: List[dict], manifest_urls: Dict[str, str]) -> None:
         known = known_commands(other)
         call = re.compile(rf"\b{re.escape(command)}\s+((?:[a-z][\w-]*\s+){{0,2}}[a-z][\w-]*)")
         for r in repos:
-            if r is other:
-                continue
+            if r is other or any(d["repo"] == r["id"] and d["source"].startswith("declared") for d in other["requires"]):
+                continue                   # the workspace file says it is the other way round
             evidence = []
             for p, n, t in r["added"]:
                 for m in call.finditer(t):
@@ -753,8 +756,20 @@ def build(args) -> Tuple[List[dict], Path]:
     return repos, plan_path
 
 
+def refresh_feed(plan_path: str, offline: bool = False) -> None:
+    from . import commit_feed              # it imports this module
+    commit_feed.refresh(plan_path, offline)
+
+
+def cmd_feed(args) -> int:
+    from . import commit_feed
+    return commit_feed.cmd_feed(args)
+
+
 def cmd_plan(args) -> int:
     repos, plan_path = build(args)
+    if not args.offline:                   # offline, the plan does not know the pull requests
+        refresh_feed(str(plan_path), offline=True)
     if args.json:
         print(json.dumps([{k: r[k] for k in ("id", "path", "github", "verdict", "branch", "base")} |
                           {"files": len(r["files"]), "findings": len(r["findings"]),
@@ -909,7 +924,9 @@ def cmd_pr(args) -> int:
     pr = live_pr(slug, branch)
     log_ledger(slug, branch, base, git(path, "rev-parse", "HEAD").strip(), pr.get("url", ""))
     args.yes = True
-    return cmd_link(args, plan)
+    code = cmd_link(args, plan)
+    refresh_feed(args.plan)
+    return code
 
 
 def cmd_link(args, plan: Optional[ET.Element] = None) -> int:
@@ -1001,7 +1018,9 @@ def cmd_merge(args) -> int:
     b = e.find(q("branch"))
     log_ledger(slug, b.get("current"), b.get("base"), git(path, "rev-parse", "HEAD").strip(), f"{pr['url']} merged")
     args.yes = True
-    return cmd_link(args, plan)
+    code = cmd_link(args, plan)
+    refresh_feed(args.plan)
+    return code
 
 
 def add_commit_parser(sub: argparse._SubParsersAction) -> None:
@@ -1046,3 +1065,10 @@ def add_commit_parser(sub: argparse._SubParsersAction) -> None:
     link.add_argument("--plan", required=True, help="plan.xml")
     link.add_argument("--yes", action="store_true", help="Do it; without this, print what would change")
     link.set_defaults(func=cmd_link)
+
+    feed = s.add_parser("feed", help="Write the plan as an Atom feed: what to decide, and what to do next")
+    feed.add_argument("--plan", required=True, help="plan.xml")
+    feed.add_argument("--out", help="File to write (default: where singine serves it, /sources/commits.atom)")
+    feed.add_argument("--site", default="http://localhost:4244/", help="Where the Code to Commit page is served (default: %(default)s)")
+    feed.add_argument("--offline", action="store_true", help="Do not ask GitHub; use the pull requests in the plan")
+    feed.set_defaults(func=cmd_feed)
