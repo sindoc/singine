@@ -39,13 +39,14 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from . import certs, message
+from . import certs, dropbox_bridge, dropbox_feed, kafka_reader, message, topicspace
 from .message import PARTY, Refused, openssl
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -57,6 +58,7 @@ DEFAULT_PORT = 8451
 MANDATE_MINUTES = 15
 MAX_BODY = 64 * 1024
 ID = re.compile(r"[0-9a-f]{16}")
+SPACE = topicspace.Space(DATA_DIR)
 
 
 def state(name: str) -> Path:
@@ -98,24 +100,100 @@ def parse(body: bytes, tag: str) -> ET.Element:
 
 # ── topics: the life engine decides what is live ─────────────────────────────
 
-def engine(*args: str, write: bool = False) -> str:
+def engine(*args: str, write: bool = False, stdin: Optional[str] = None) -> str:
     mount = f"{DATA_DIR}:/engine/data" + ("" if write else ":ro")
-    r = run(["docker", "run", "--rm", "--network", "none", "-v", mount, IMAGE, *args])
+    r = run(["docker", "run", "--rm", "-i", "--network", "none", "-v", mount, IMAGE, *args], input=stdin)
     if r.returncode != 0:
         raise RuntimeError(f"life engine failed: {r.stderr.strip()[-400:]}")
     return r.stdout
 
 
 def topics() -> ET.Element:
-    doc = ET.fromstring(engine("xml"))
+    """What the life engine says about each topic, with what its document adds."""
+    SPACE.sync()
+    # the CSV goes in on standard input: Docker's view of a file just written can lag behind
+    doc = ET.fromstring(engine("xml", "/dev/stdin", "data/signals.rktd",
+                              stdin=SPACE.csv.read_text(encoding="utf-8")))
     for t in doc:
         key = f"{t.text}|{t.get('added')}"
         t.set("id", hashlib.sha256(key.encode()).hexdigest()[:16])
+        try:
+            own = SPACE.load(t.get("id"))
+        except KeyError:
+            continue
+        t.set("status", own.get("status", t.get("status")))
+        for name in ("due",):
+            if own.get(name):
+                t.set(name, own.get(name))
+        if topicspace.csv_status(own) == topicspace.SCHEDULED:
+            t.set("scheduled", "yes")
+        for tag, name in (("next", "nextaction"), ("reviewed", "reviewed")):   # next="yes" is the engine's pick
+            if own.findtext(tag):
+                t.set(name, own.findtext(tag))
+        source = own.find("source")
+        if source is not None:
+            t.set("source", source.get("kind", ""))
+            t.set("sourceref", source.get("ref", ""))
+        entries = own.findall("log/entry")
+        t.set("notes", str(sum(e.get("kind") == "note" for e in entries)))
+        if entries:
+            t.set("last", entries[-1].get("at", ""))
     doc.set("read", stamp(now()))
     offered = ET.SubElement(doc, "actions")
     for name, (label, _) in ACTIONS.items():
         ET.SubElement(offered, "action", name=name).text = label
     return doc
+
+
+def topic_page(topic_id: str) -> ET.Element:
+    """One topic: the engine's view (live, strength, next) and its whole document."""
+    for t in topics().findall("topic"):
+        if t.get("id") == topic_id:
+            page = SPACE.load(topic_id)
+            for name in ("live", "strength", "scheduled"):
+                if t.get(name):
+                    page.set(name, t.get(name))
+            page.set("pick", t.get("next", "no"))           # the topic the engine says to work on now
+            return page
+    raise KeyError(f"No topic has the id {topic_id}")
+
+
+def source_feed(name: str) -> bytes:
+    """GET /sources/NAME.atom: Dropbox's intake folder, or a feed another program left in
+    the sources folder (state("sources"), private to you): Gmail, RabbitMQ, …"""
+    if name == "dropbox.atom":
+        return dropbox_feed.atom()
+    if not re.fullmatch(r"[a-z0-9-]{1,40}\.atom", name):
+        raise KeyError(name)
+    try:
+        return (state("sources") / name).read_bytes()
+    except FileNotFoundError:
+        raise KeyError(f"No source feed {name}; put it in {state('sources')}")
+
+
+def changed_topic(rest: str, body: bytes) -> ET.Element:
+    """POST /topics (a new one) or /topics/ID/note or /topics/ID/done; a JSON body."""
+    ask = message.parse(body) if body.strip() else {}
+    if not all(isinstance(v, (str, dict)) for v in ask.values()):
+        raise Refused("Every field must be text.")
+    if not rest:
+        source = ask.get("source")
+        if source is not None and not (isinstance(source, dict) and all(isinstance(v, str) for v in source.values())):
+            raise Refused("A source is {kind, ref, href, label}.")
+        topic = SPACE.add(ask.get("title", ""), ask.get("stream", ""), ask.get("mandate", ""),
+                          ask.get("recurrence", ""), ask.get("next", ""), source)
+        record("topic-added", id=topic.get("id"), title=topic.findtext("title"),
+               source=(source or {}).get("ref", ""))
+        return topic
+    tid, _, what = rest.partition("/")
+    if what == "note":
+        topic = SPACE.note(tid, ask.get("note", ""), ask.get("next"))
+    elif what == "done":
+        topic = SPACE.done(tid, ask.get("note", ""))
+    else:
+        raise KeyError(rest)
+    record(f"topic-{what}", id=tid, title=topic.findtext("title"), due=topic.get("due", ""))
+    return topic
 
 
 def live_topic(topic_id: str) -> ET.Element:
@@ -365,7 +443,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send(self, code: int, body: bytes, kind: str = "application/xml") -> None:
         self.send_response(code)
-        self.send_header("Content-Type", f"{kind}; charset=utf-8")
+        self.send_header("Content-Type", kind if kind == "application/octet-stream" else f"{kind}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -380,7 +458,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _route(self, routes: dict, code: int) -> None:
         """routes: path -> (parties or None for any, media type, work(party, path, body))."""
-        as_json = self.path.startswith(("/inbox", "/outbox", "/watermarks", "/address"))
+        url = urllib.parse.urlsplit(self.path)
+        self.query = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+        as_json = url.path.startswith(("/inbox", "/outbox", "/watermarks", "/address", "/kafka/forward"))
         kind = "application/json" if as_json else "application/xml"
 
         def say(status: int, tag: str, text: str) -> None:
@@ -395,8 +475,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.close_connection = True
                 return say(413, "error", "The document is missing or too large.")
             body = self.rfile.read(int(length))
-        path, _, last = self.path.rpartition("/")
-        allowed, work = routes.get(self.path) or routes.get(path + "/*") or (None, None)
+        path, _, last = url.path.rpartition("/")
+        allowed, work = routes.get(url.path) or routes.get(path + "/*") or (None, None)
+        for prefix in [] if work else [r[:-3] for r in routes if r.endswith("/**")]:
+            if url.path.startswith(prefix + "/"):           # /kafka/** : last is all that follows
+                (allowed, work), last = routes[prefix + "/**"], url.path[len(prefix) + 1:]
         party = self._party()
         if not party:
             return say(403, "refusal", "This certificate does not name a party, or has been revoked.")
@@ -410,9 +493,17 @@ class Handler(BaseHTTPRequestHandler):
             return say(202, "error", f"Not delivered yet: {exc}. It waits in the outbox.")
         except Refused as no:
             return say(403, "refusal", str(no))
+        except (kafka_reader.KafkaDown, dropbox_bridge.ConnectorUnavailable) as exc:
+            return say(503, "unavailable", str(exc))
+        except KeyError as exc:
+            return say(404, "error", f"Not found: {exc.args[0] if exc.args else self.path}")
         except Exception as exc:
             print(f"{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
             return say(500, "error", str(exc))
+        if isinstance(out, tuple):                          # raw bytes and their media type
+            out, kind = out
+        elif isinstance(out, ET.Element):
+            out = to_bytes(out)
         self._send(code, out if isinstance(out, bytes) else json.dumps(out, ensure_ascii=False).encode(), kind)
 
     def do_GET(self) -> None:
@@ -424,6 +515,10 @@ class Handler(BaseHTTPRequestHandler):
             "/results/*": (hub, lambda who, last, body: result(last)),
             "/inbox": (own, lambda who, last, body: message.listing("singine")),
             "/inbox/*": (own, lambda who, last, body: message.load("singine", last)[0]),
+            "/topics/**": (hub, lambda who, last, body: topic_page(last)),
+            "/sources/*": (hub, lambda who, last, body: (source_feed(last), "application/atom+xml")),
+            "/kafka": (hub, lambda who, last, body: kafka_reader.answer("", self.query)),
+            "/kafka/**": (hub, lambda who, last, body: kafka_reader.answer(last, self.query)),
         }, 200)
 
     def do_POST(self) -> None:
@@ -435,6 +530,9 @@ class Handler(BaseHTTPRequestHandler):
             "/inbox": (None, lambda who, last, body: message.receive("singine", body)),
             "/outbox": (own, lambda who, last, body: asked_send(body)),
             "/address": (None, lambda who, last, body: announced(who, body)),
+            "/kafka/forward": (hub, lambda who, last, body: kafka_reader.asked_forward(body)),
+            "/topics": (hub, lambda who, last, body: changed_topic("", body)),
+            "/topics/**": (hub, lambda who, last, body: changed_topic(last, body)),
         }, 201)
 
 
@@ -659,6 +757,53 @@ def add_governance_parsers(sub: argparse._SubParsersAction) -> None:
     p.set_defaults(func=cmd_act)
     message.add_message_parser(sub, "singine", watermark)
     certs.add_cert_parser(sub)
+    kafka_reader.add_kafka_parser(sub)
+    add_topic_parser(sub)
+
+
+def add_topic_parser(sub: argparse._SubParsersAction) -> None:
+    p = sub.add_parser("topic", help="Add a topic, note progress, or mark it done (or done for now, if it recurs)")
+    commands = p.add_subparsers(dest="topic_command", required=True)
+    c = commands.add_parser("add", help="A new topic, parked until its mandate has strength")
+    c.add_argument("title")
+    c.add_argument("--stream", default="Inbox")
+    c.add_argument("--mandate", required=True, help="e.g. self, entity, audience")
+    c.add_argument("--recurrence", default="", help="daily, weekly, monthly, every 3 days…")
+    c.add_argument("--next", default="", help="the next action")
+    c = commands.add_parser("note", help="Record progress on a topic")
+    c.add_argument("id")
+    c.add_argument("text")
+    c.add_argument("--next", help="replace the next action")
+    c = commands.add_parser("done", help="Done; a recurring topic is done for now and comes back when due")
+    c.add_argument("id")
+    c.add_argument("text", nargs="?", default="")
+    c = commands.add_parser("show", help="A topic's document, with what the engine says about it")
+    c.add_argument("id")
+    p.set_defaults(func=cmd_topic)
+
+
+def cmd_topic(args: argparse.Namespace) -> int:
+    try:
+        if args.topic_command == "show":
+            sys.stdout.buffer.write(to_bytes(topic_page(args.id)))
+            return 0
+        if args.topic_command == "add":
+            body = {"title": args.title, "stream": args.stream, "mandate": args.mandate,
+                    "recurrence": args.recurrence, "next": args.next}
+            topic = changed_topic("", json.dumps(body).encode())
+        elif args.topic_command == "note":
+            body = {"note": args.text, **({"next": args.next} if args.next is not None else {})}
+            topic = changed_topic(f"{args.id}/note", json.dumps(body).encode())
+        else:
+            topic = changed_topic(f"{args.id}/done", json.dumps({"note": args.text}).encode())
+    except (Refused, KeyError) as exc:
+        print(f"singine: {exc.args[0] if exc.args else exc}", file=sys.stderr)
+        return 1
+    state = topic.get("status")
+    if topic.get("due"):
+        state += f", back on {topic.get('due')}"
+    print(f"singine: {topic.get('id')}  {topic.findtext('title')}  ({state})")
+    return 0
 
 
 if __name__ == "__main__":

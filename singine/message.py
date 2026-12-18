@@ -222,14 +222,19 @@ Stamper = Callable[[dict, str], str]
 
 
 def pack(party: str, to: str, kind: str, topic: str, data: bytes, media_type: str,
-         watermark: Stamper, correlation: Optional[str] = None, asset: Optional[str] = None) -> dict:
-    """A signed message. `watermark` asks singine to vouch for it, and may refuse."""
+         watermark: Stamper, correlation: Optional[str] = None, asset: Optional[str] = None,
+         extensions: Optional[Dict[str, str]] = None) -> dict:
+    """A signed message. `watermark` asks singine to vouch for it, and may refuse.
+
+    `extensions` are further CloudEvents attributes, such as kafkarecord."""
     event = {"specversion": "1.0", "id": str(uuid.uuid4()), "source": PARTY + party, "recipient": PARTY + to,
              "type": kind, "time": stamp(), "subject": topic, "datacontenttype": media_type}
     if correlation:
         event["correlationid"] = correlation
     if asset:
         event["collibraasset"] = asset
+    for name, value in (extensions or {}).items():
+        event.setdefault(name, value)
     check_attributes(event)
     event["watermark"] = watermark(event, digest(data))
     event["proof"] = sign(party, PROOF, {"event": attributes(event), "digest": digest(data)})
@@ -348,7 +353,7 @@ def claims(token: str) -> dict:
 def summary(party: str, message: dict, state: str) -> Dict[str, Any]:
     return {"key": key_of(message), "state": state, "from": message["source"][len(PARTY):],
             "topic": claims(message["watermark"])["topic"]["title"],
-            **{k: message[k] for k in ("id", "type", "time", "subject", "datacontenttype", "correlationid")
+            **{k: message[k] for k in ("id", "type", "time", "subject", "datacontenttype", "correlationid", "kafkarecord")
                if k in message}}
 
 
@@ -500,7 +505,8 @@ def add_message_parser(sub, party: str, watermark: Stamper) -> None:
             sys.stdout.buffer.write(payload(message))
         else:
             print(json.dumps(message, ensure_ascii=False, indent=1))
-        mark_read(party, args.key)
+        if message["type"] != REQUESTED:                # a request stays open until it is decided
+            mark_read(party, args.key)
 
     def cmd_retry(args):
         sent, waiting = retry(party)
@@ -525,7 +531,7 @@ def add_message_parser(sub, party: str, watermark: Stamper) -> None:
     p = cmds.add_parser("list", help="List the inbox, unread first")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=safely(cmd_list))
-    p = cmds.add_parser("read", help="Print a message and mark it read")
+    p = cmds.add_parser("read", help="Print a message and mark it read (decision requests stay unread until decided)")
     p.add_argument("key")
     p.add_argument("--data", action="store_true", help="Print only the payload, byte for byte")
     p.set_defaults(func=safely(cmd_read))
