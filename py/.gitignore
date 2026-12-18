@@ -5,3 +5,4 @@
 !tests/test_server_surface_commands.py
 !tests/test_domain_commands.py
 !tests/test_query_dispatch.py
+!tests/test_commit_plan.py
