@@ -79,12 +79,54 @@ is a different command, for reviewing email.
 .BR "message receive" ", " "message verify"
 Read a message on standard input; check it and store it, or only check it.
 .TP
+.B topic add \fITITLE\fP \-\-mandate \fINAME\fP \fR[\fB\-\-stream\fP \fIS\fR] [\fB\-\-recurrence\fP \fIR\fR]
+Add a topic. Each topic is an XML document in
+.IR data/topics/ ;
+.I topics.csv
+is written from them for the life engine, and what the engine writes to it is
+taken back in.
+.TP
+.BR "topic note \fIID TEXT\fP" " [" "\-\-next \fIACTION\fP" "]"
+Record progress, and optionally the next action.
+.TP
+.B topic done \fIID\fP
+Done. A recurring topic (daily, weekly, monthly, every 3 days\(ul) is done for
+now and comes back when due; until then the engine sees it as Scheduled.
+.TP
+.BR "kafka up" ", " "kafka down"
+Start or stop the Kafka broker of
+.IR docker/docker-compose.messaging.yml ;
+its records stay.
+.TP
+.BR "kafka topics" ", " "kafka read \fITOPIC\fP \fR[\fB\-p\fP \fIN\fR] [\fB\-\-offset\fP \fIN\fR | \fB\-\-from\-beginning\fR]"
+List the topics, or print records of one partition, the latest by default.
+Singine reads without a consumer group, so it moves no one's offsets.
+SilkPage shows the same under Kafka.
+.TP
+.B kafka send \fITOPIC\fP \fR[\fIFILE\fR] [\fB\-\-key\fP \fIK\fR]
+Write one record.
+.TP
+.B kafka forward \fITOPIC PARTITION OFFSET\fP \-\-topic \fITOPIC-ID\fP
+Send the record's value to SilkPage's inbox as a decision request, under the
+mandate of a live topic; its origin is in the attribute
+.BR kafkarecord .
+The broker is
+.B SINGINE_KAFKA
+(default localhost:9093).
+.TP
 .B cert issue \fINAME\fP \fR[\fB\-\-url\fP \fIURL\fR]
 Issue a certificate for another party, such as a Mule or Camel application, and
 print its folder. The URL is its inbox, on this machine.
 .TP
 .B cert revoke \fINAME\fP
 Refuse that party's connections and messages from now on.
+.SH SOURCES
+Topics are made from sources: RSS and Atom feeds, Kafka records, and the
+Dropbox intake folder, which the service offers as an Atom feed at
+.B /sources/dropbox.atom
+(SilkPage follows it as
+.BR singine:/sources/dropbox.atom ).
+SilkPage lists what is not a topic yet under Sources.
 .SH MESSAGES
 A message is a CloudEvents 1.0 JSON event with two signatures: a watermark from
 singine, stating the mandate (and Collibra asset) behind it, and a proof from its

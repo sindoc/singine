@@ -2,8 +2,10 @@
 (bare repositories), and a stand-in for the gh command."""
 
 import argparse
+import html
 import json
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -14,6 +16,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
+from singine import commit_feed as f
 from singine import commit_plan as c
 
 N = "{urn:singine:commit:1}"
@@ -28,6 +31,8 @@ FAKE_GH = textwrap.dedent("""\
       "pr create") echo '[{"number": 7, "url": "https://github.com/me/site/pull/7", "state": "OPEN", "body": ""}]' > "$STATE"
                    echo "https://github.com/me/site/pull/7" ;;
       "pr edit") cat > "$STATE.body" ;;
+      "pr view") cat "$STATE.view" 2>/dev/null || echo '{"mergeable": "MERGEABLE", "isDraft": false, "statusCheckRollup": []}' ;;
+      "pr merge") sed 's/"OPEN"/"MERGED"/' "$STATE" > "$STATE.new" && mv "$STATE.new" "$STATE" ;;
     esac
     """)
 
@@ -64,6 +69,10 @@ class CommitPlanTest(unittest.TestCase):
               </doap:Project>
             </rdf:RDF>"""))
         self.out = self.tmp / "out"
+        self.feed_file = self.tmp / "sources" / "commits.atom"      # never the one in your home folder
+        feed = patch.object(f, "FEED", self.feed_file)
+        feed.start()
+        self.addCleanup(feed.stop)
 
     def repo(self, name, files):
         bare = self.tmp / f"{name}.git"
@@ -162,6 +171,156 @@ class CommitPlanTest(unittest.TestCase):
         ledger = (self.tmp / "ledger.tsv").read_text().splitlines()
         self.assertEqual(len(ledger), 2)
         self.assertTrue(ledger[1].endswith("https://github.com/me/site/pull/7"))
+
+        # merge: not before engine, not with failing checks, then for real
+        with patch.dict(os.environ, env), patch.object(c, "LEDGER", self.tmp / "ledger.tsv"):
+            code, text = self.merge("site")
+            self.assertEqual(code, 1)
+            self.assertIn("engine's pull request must be merged first", text)
+            Path(f"{state}.view").write_text('{"mergeable": "MERGEABLE", "isDraft": false, '
+                                             '"statusCheckRollup": [{"conclusion": "FAILURE"}]}')
+            self.assertIn("1 failing check", self.merge("site", "--ignore-order")[1])
+            Path(f"{state}.view").unlink()
+            code, text = self.merge("site", "--ignore-order")
+            self.assertEqual(code, 0, text)
+            self.assertIn("gh pr merge 7 --repo me/site --merge", text)
+            code, text = self.merge("site", "--ignore-order", "--yes")
+            self.assertEqual(code, 0, text)
+        self.assertIn("pr merge 7 --repo me/site --merge", (self.tmp / "gh-state.calls").read_text())
+        self.assertIn('"MERGED"', state.read_text())
+        self.assertTrue((self.tmp / "ledger.tsv").read_text().splitlines()[-1].endswith("pull/7 merged"))
+
+    def merge(self, repo, *extra):
+        args = argparse.Namespace(repo=repo, plan=str(self.out / "plan.xml"), method="merge", delete_branch=False,
+                                  yes="--yes" in extra, force=False, ignore_order="--ignore-order" in extra)
+        out, err = StringIO(), StringIO()
+        with patch("sys.stdout", out), patch("sys.stderr", err):
+            code = c.cmd_merge(args)
+        return code, out.getvalue() + err.getvalue()
+
+    def test_verdict_open_once_everything_is_pushed(self):
+        r = {"findings": [], "files": [{"committed": True}], "ahead_base": 1, "ahead": 0, "upstream": "origin/feat/x",
+             "pr": {"state": "OPEN"}, "test": None}
+        self.assertEqual(c.verdict(r), "open")
+        r["files"].append({"committed": False})
+        self.assertEqual(c.verdict(r), "ready")
+        r["files"].pop()
+        r["ahead"] = 1                     # a commit not pushed yet
+        self.assertEqual(c.verdict(r), "ready")
+
+    def test_evidence_reads_well_in_markdown(self):
+        self.assertEqual(c.evidence_text("#    `singine commit plan`, e.g. --test"), "'singine commit plan', e.g. --test")
+        d = ET.fromstring('<r xmlns="urn:singine:commit:1"><evidence line="1"># a comment</evidence>'
+                          '<evidence line="9">run it</evidence></r>')
+        self.assertEqual([x.get("line") for x in c.best_evidence(d)], ["9", "1"])
+
+    # ── the feed ──
+
+    def feed(self):
+        """{title: content} of the feed made from the plan, without GitHub; and the entries."""
+        _, root = f.write(str(self.out / "plan.xml"), offline=True)
+        entries = root.findall(f"{{{f.ATOM}}}entry")
+        return {e.findtext(f"{{{f.ATOM}}}title"): e.findtext(f"{{{f.ATOM}}}content") for e in entries}, entries
+
+    @staticmethod
+    def commands(content):
+        return [html.unescape(x) for x in re.findall(r"<pre>(.*?)</pre>", content, re.S)]
+
+    def finish_site(self):
+        for name in ("settings.py", "notes.local.py"):
+            (self.site / name).unlink()
+        sh(self.site, "git", "remote", "set-url", "origin", "git@github.com:me/site.git")
+
+    def test_feed_puts_the_decision_first_then_what_to_do(self):
+        self.plan()
+        feed, entries = self.feed()
+        self.assertIn("engine: commit 1 uncommitted file?", feed)
+        self.assertIn("site commit: Add run.sh", feed)
+        blocked = feed["site: fix before pushing"]
+        self.assertTrue(blocked.startswith("<p>Not ready: 1 finding would be refused, in settings.py.</p><h3>Do next:</h3><ol>"))
+        self.assertNotIn(FAKE_KEY, self.feed_file.read_text())
+        self.assertEqual(self.feed_file.stat().st_mode & 0o777, 0o600)
+        for e in entries:
+            for needed in ("id", "title", "updated", "link", "content"):
+                self.assertIsNotNone(e.find(f"{{{f.ATOM}}}{needed}"), needed)
+
+    def test_feed_commands_do_what_they_say_and_leave_kept_files_alone(self):
+        self.finish_site()
+        (self.site / "new.txt").write_text("new\n")
+        sh(self.site, "git", "add", "private.md")                   # staged by accident
+        self.plan()
+        content = next(v for k, v in self.feed()[0].items() if k == "site: commit 1 uncommitted file?")
+        unstage, commit, aside = self.commands(content)
+        run = lambda command: subprocess.run(command, shell=True, check=True, capture_output=True)
+        run(unstage)
+        self.assertIn(("untracked", "private.md"), c.status_entries(self.site))
+        run(aside)
+        self.assertFalse((self.site / "new.txt").exists())
+        self.assertTrue((self.site / "private.md").exists())
+        sh(self.site, "git", "stash", "pop")
+        run(commit.splitlines()[0])
+        self.assertEqual(c.status_entries(self.site), [("added", "new.txt"), ("untracked", "private.md")])
+
+    def test_feed_follows_the_pull_request_from_open_to_merged(self):
+        self.finish_site()
+        (self.engine / "deploy.py").unlink()
+        self.plan()
+        plan_path = str(self.out / "plan.xml")
+        plan = c.load_plan(plan_path)
+        titles = lambda root: [e.findtext(f"{{{f.ATOM}}}title") for e in root.findall(f"{{{f.ATOM}}}entry")]
+        first = f.build(plan, {}, plan_path)
+        self.assertIn("site: open a pull request?", titles(first))
+        self.assertIn(f"singine commit pr site --plan {plan_path} --yes", first.find(f".//{{{f.ATOM}}}content").text)
+        pr = {"number": 7, "state": "OPEN", "url": "https://github.com/me/site/pull/7"}
+        with patch.object(f.Candidate, "unpushed", lambda r: 0):
+            opened = f.build(plan, {"site": pr}, plan_path)
+        self.assertIn("site #7: merge into main?", titles(opened))
+        self.assertIn(f"singine commit merge site --plan {plan_path} --yes", opened.find(f".//{{{f.ATOM}}}content").text)
+        self.assertEqual([e.findtext(f"{{{f.ATOM}}}id") for e in first.findall(f"{{{f.ATOM}}}entry")],
+                         [e.findtext(f"{{{f.ATOM}}}id") for e in opened.findall(f"{{{f.ATOM}}}entry")])
+        next(r for r in plan.iter(c.q("repo")) if r.get("id") == "site").set("verdict", "open")
+        self.assertEqual(titles(f.build(plan, {"site": {**pr, "state": "MERGED"}}, plan_path)), [])
+
+    def test_feed_offers_to_merge_only_what_is_pushed(self):
+        self.finish_site()
+        (self.engine / "deploy.py").unlink()
+        (self.site / "new.txt").write_text("new\n")
+        self.plan()
+        plan_path = str(self.out / "plan.xml")
+        pr = {"site": {"number": 7, "state": "OPEN", "url": "https://github.com/me/site/pull/7"}}
+        for unpushed, offered in ((0, True), (1, False)):
+            with patch.object(f.Candidate, "unpushed", lambda r: unpushed):
+                text = f.build(c.load_plan(plan_path), pr, plan_path).find(f".//{{{f.ATOM}}}content").text
+            self.assertEqual("singine commit merge site" in text, offered)
+
+    def test_feed_dates_change_only_with_the_content_and_stale_plans_are_said(self):
+        self.plan()
+        dates = lambda: {e.findtext(f"{{{f.ATOM}}}id"): e.findtext(f"{{{f.ATOM}}}updated") for e in self.feed()[1]}
+        dates()
+        old = re.sub(r"<updated>[^<]*", "<updated>2020-01-01T00:00:00Z", self.feed_file.read_text())
+        self.feed_file.write_text(old)
+        self.assertEqual(set(dates().values()), {"2020-01-01T00:00:00Z"})
+        (self.engine / "deploy.py").write_text("changed\n")
+        feed, _ = self.feed()
+        self.assertEqual(self.commands(feed["engine: look again"]), ["silkpage commit"])
+        self.assertIn("2020-01-01T00:00:00Z", dates().values())       # site did not change
+
+    def test_feed_keeps_repositories_a_smaller_plan_leaves_out(self):
+        self.plan()
+        self.assertIn("engine: commit 1 uncommitted file?", self.feed()[0])
+        args = argparse.Namespace(manifest=str(self.manifest), workspace=str(self.tmp), repo=[str(self.site)], all=False,
+                                  no_fetch=True, offline=True, test=False, out=str(self.out), json=False)
+        c.build(args)
+        self.assertIn("engine: commit 1 uncommitted file?", self.feed()[0])
+
+    def test_a_declared_dependency_wins_over_a_detected_one_the_other_way(self):
+        text = self.manifest.read_text().replace(
+            "<sc:command>engine</sc:command>", '<dcterms:requires xmlns:dcterms="http://purl.org/dc/terms/" '
+            'rdf:resource="https://example.test/site"/><sc:command>engine</sc:command>')
+        self.manifest.write_text(text)
+        repos, _ = self.plan()
+        self.assertEqual([d["repo"] for d in repos["engine"]["requires"]], ["site"])
+        self.assertEqual(repos["site"]["requires"], [])
 
     def test_links_block_is_replaced_not_repeated(self):
         body = c.with_links("Intro\n\n" + c.LINKS_START + "\nold\n" + c.LINKS_END + "\n", c.LINKS_START + "\nnew\n" + c.LINKS_END)

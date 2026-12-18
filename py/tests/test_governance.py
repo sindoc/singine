@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
-from singine import certs, message
+from singine import certs, message, topicspace
 from singine import governance as g
 
 
@@ -23,10 +23,18 @@ class GovernanceTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.paths = patch.dict(message.HOMES, {"singine": Path(cls.tmp.name)})
         cls.paths.start()
+        data = Path(cls.tmp.name) / "data"                 # never the real life-engine data
+        data.mkdir()
+        (data / "topics.csv").write_text(
+            "Topic,Stream,Status,Mandate (source of legitimacy),Next action,Last reviewed,Added,Recurrence\n"
+            "Belgian entity management,Admin,To do,entity,,,2026-12-17T10:05,weekly\n")
+        cls.space = patch.object(g, "SPACE", topicspace.Space(data))
+        cls.space.start()
         certs.ensure()
 
     @classmethod
     def tearDownClass(cls):
+        cls.space.stop()
         cls.paths.stop()
         cls.tmp.cleanup()
 

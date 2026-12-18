@@ -22,9 +22,24 @@ singine-commit \- what to commit and push across repositories, in which order, a
 [\fB--force\fR]
 [\fB--ignore-order\fR]
 .PP
+.B singine commit merge
+\fIREPO\fR
+\fB--plan\fR \fIPLAN\fR
+[\fB--method\fR \fBmerge\fR|\fBsquash\fR|\fBrebase\fR]
+[\fB--delete-branch\fR]
+[\fB--yes\fR]
+[\fB--force\fR]
+[\fB--ignore-order\fR]
+.PP
 .B singine commit link
 \fB--plan\fR \fIPLAN\fR
 [\fB--yes\fR]
+.PP
+.B singine commit feed
+\fB--plan\fR \fIPLAN\fR
+[\fB--out\fR \fIFILE\fR]
+[\fB--site\fR \fIURL\fR]
+[\fB--offline\fR]
 .SH DESCRIPTION
 .B singine commit
 prepares the decision of what to push where, when work spans several
@@ -97,7 +112,8 @@ on this computer. Their meaning is in
 A repository needs another one when the workspace file says so, or when its
 new lines call a subcommand
 .RI ( "cmd new" " or " "cmd known new" )
-that only the other one's unmerged changes add. The plan lists the
+that only the other one's unmerged changes add. What the workspace file says
+wins over a call the other way round. The plan lists the
 repositories with work so that each comes after those it needs, and copies the
 workspace file and the findings vocabulary next to
 .IR plan.xml .
@@ -128,6 +144,24 @@ request is logged in
 .IR ~/.singine/commit/ledger.tsv .
 An open pull request is not opened again: pushing updates it.
 .TP
+.B merge
+Merge the pull request of
+.I REPO
+on GitHub
+.RB ( --method
+merge, squash or rebase; default merge), then refresh the links of the
+others. Refused when the repository changed since the plan, when there is no
+open pull request, when commits here are not pushed, when the pull request is
+a draft, conflicts with its base or has checks still running, when checks fail
+(unless
+.BR --force ),
+or when a repository it needs has work whose pull request is not merged yet
+(unless
+.BR --ignore-order ).
+Without
+.B --yes
+it prints what it would run.
+.TP
 .B link
 For every open pull request of the plan, write a block with
 .B Merge after
@@ -138,7 +172,36 @@ For every open pull request of the plan, write a block with
 markers and is replaced, never repeated. Without
 .B --yes
 it prints the changes.
+.TP
+.B feed
+Write the plan as an Atom feed, with an entry for each pull request candidate
+(a repository with work, its pull request open or not) and for each commit that
+is not on its base yet. An entry opens with the decision to make and what to do
+next: the command to run, or the page to open, for every choice. The reasons
+follow. Pull requests merged on GitHub since the plan are left out, and a
+repository that changed since the plan says so.
+.IP
+By default it goes to the folder that
+.BR singine-up (1)
+serves at /sources/. Follow it once with
+.BR "silkpage feed add singine:/sources/commits.atom" ;
+from then on
+.BR plan ,
+.B pr
+and
+.B merge
+write it again. It names paths on this computer, so only you can read the file.
+An entry keeps its id while its branch exists, and its date changes only when
+what it says changes.
+.B --site
+is where the Code to Commit page is served (default
+.IR http://localhost:4244/ ).
+.B --offline
+uses the pull requests in the plan and does not ask GitHub.
 .SH FILES
+.TP
+.I ~/.singine/governance/sources/commits.atom
+the feed
 .TP
 .I ~/.singine/workspace.rdf
 the repositories and how they depend on each other
@@ -154,5 +217,6 @@ singine commit pr silkpage --plan dist/code-to-commit/xml/plan.xml --yes   # aft
 .fi
 .SH SEE ALSO
 .BR silkpage (1),
+.BR singine-up (1),
 .BR git-merge-tree (1),
 .BR gh (1)
