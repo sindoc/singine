@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A workspace for `singine commit`: copy to ~/.singine/workspace.rdf.
+     One doap:Project per repository. dcterms:requires names a repository whose
+     pull request must be merged first when both have work. -->
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:doap="http://usefulinc.com/ns/doap#"
+         xmlns:dcterms="http://purl.org/dc/terms/"
+         xmlns:sc="urn:singine:commit#">
+
+  <doap:Project rdf:about="https://github.com/example/engine">
+    <doap:name>engine</doap:name>
+    <doap:shortdesc>Runs the work: the command line and the server</doap:shortdesc>
+    <doap:repository><doap:GitRepository><doap:location rdf:resource="https://github.com/example/engine"/></doap:GitRepository></doap:repository>
+    <sc:path>~/ws/engine</sc:path>
+    <!-- the command its subcommands are called with, if not its name -->
+    <sc:command>engine</sc:command>
+    <!-- run when the plan is made with the test option -->
+    <sc:test>python3 -m unittest discover -s tests</sc:test>
+  </doap:Project>
+
+  <doap:Project rdf:about="https://github.com/example/site">
+    <doap:name>site</doap:name>
+    <doap:shortdesc>Pages built with what the engine prepares</doap:shortdesc>
+    <sc:path>~/ws/site</sc:path>
+    <dcterms:requires rdf:resource="https://github.com/example/engine"/>
+    <!-- a regular expression; new lines that match it are shown for review -->
+    <sc:sensitive>\bconfidential\b</sc:sensitive>
+  </doap:Project>
+</rdf:RDF>

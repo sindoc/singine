@@ -1,0 +1,158 @@
+.TH SINGINE-COMMIT 1 "2026-12-18" "singine 0.2.0" "User Commands"
+.SH NAME
+singine-commit \- what to commit and push across repositories, in which order, and the pull requests for it
+.SH SYNOPSIS
+.B singine commit plan
+\fB--out\fR \fIDIR\fR
+[\fB--manifest\fR \fIFILE\fR]
+[\fB--workspace\fR \fIDIR\fR]
+[\fB--repo\fR \fIDIR\fR]...
+[\fB--all\fR]
+[\fB--no-fetch\fR]
+[\fB--offline\fR]
+[\fB--test\fR]
+[\fB--json\fR]
+.PP
+.B singine commit pr
+\fIREPO\fR
+\fB--plan\fR \fIPLAN\fR
+[\fB--title\fR \fITITLE\fR]
+[\fB--body-file\fR \fIFILE\fR]
+[\fB--yes\fR]
+[\fB--force\fR]
+[\fB--ignore-order\fR]
+.PP
+.B singine commit link
+\fB--plan\fR \fIPLAN\fR
+[\fB--yes\fR]
+.SH DESCRIPTION
+.B singine commit
+prepares the decision of what to push where, when work spans several
+repositories that depend on each other.
+.B plan
+looks at every repository and writes
+.IR DIR/plan.xml ;
+.BR silkpage (1)'s
+.B silkpage commit
+turns it into the Code to Commit site.
+.B pr
+then opens each pull request, in order, and
+.B link
+writes into each one the pull requests it must follow and those that need it.
+.PP
+Commits are not made here: they are written by hand, one change at a time.
+.SH THE WORKSPACE FILE
+The repositories are listed in an RDF/XML file, by default
+.IR ~/.singine/workspace.rdf ,
+one
+.B doap:Project
+each (see
+.IR schema/commit/workspace.example.rdf ):
+.TP
+.B sc:path
+where it is on this computer (required)
+.TP
+.B doap:name\fR, \fBdoap:shortdesc
+its name and a line about it, for the page
+.TP
+.B dcterms:requires
+a repository (by its rdf:about) whose pull request goes first when both have work
+.TP
+.B sc:command
+the command its subcommands are called with, if not its name
+.TP
+.B sc:test
+a shell command that
+.B plan --test
+runs in it
+.TP
+.B sc:sensitive
+a regular expression; new lines that match it are shown for review
+.TP
+.B sc:keepOut
+a path or pattern that stays off GitHub on purpose: it is listed apart, and
+.B pr
+does not count it as uncommitted
+.PP
+Without the file,
+.B plan
+looks for repositories under
+.B --workspace
+(default
+.IR ~/ws ).
+.SH COMMANDS
+.TP
+.B plan
+For each repository: the branch, its upstream, and the base for its pull
+request. The base is the default branch, unless the branch builds on another
+one whose pull request is still open. Then the files and commits not on that
+base yet, with their diffs; whether the commits would conflict with the base
+(git merge-tree); the pull request, if there is one, and its checks; and
+findings in the new lines. The findings are secrets and the files that usually
+hold them (these block the pull request), email addresses, sensitive terms,
+large, generated and binary files, ignored files that look like work, and paths
+on this computer. Their meaning is in
+.IR schema/commit/findings.skos.rdf .
+.IP
+A repository needs another one when the workspace file says so, or when its
+new lines call a subcommand
+.RI ( "cmd new" " or " "cmd known new" )
+that only the other one's unmerged changes add. The plan lists the
+repositories with work so that each comes after those it needs, and copies the
+workspace file and the findings vocabulary next to
+.IR plan.xml .
+.IP
+.B --no-fetch
+skips
+.BR "git fetch" ;
+.B --offline
+does not ask GitHub, so visibility, pull requests and the default branch on
+GitHub are left out.
+.TP
+.B pr
+Push the branch of
+.I REPO
+and open its pull request into the base from the plan. Refused when the
+repository changed since the plan was made (HEAD, branch or any file, files
+kept out apart), when HEAD is on the default branch, when files are
+uncommitted, when findings block it (unless
+.BR --force ),
+or when a repository it needs has work but no pull request (unless
+.BR --ignore-order ).
+Without
+.B --yes
+it prints what it would run and the description. The description is
+.B --body-file
+or the list of commits, followed by the links across repositories. Each pull
+request is logged in
+.IR ~/.singine/commit/ledger.tsv .
+An open pull request is not opened again: pushing updates it.
+.TP
+.B link
+For every open pull request of the plan, write a block with
+.B Merge after
+(the pull requests it needs) and
+.B Needed by
+(those that need it), so both ends name each other. The block sits between
+.B <!-- singine:links -->
+markers and is replaced, never repeated. Without
+.B --yes
+it prints the changes.
+.SH FILES
+.TP
+.I ~/.singine/workspace.rdf
+the repositories and how they depend on each other
+.TP
+.I ~/.singine/commit/ledger.tsv
+every pull request opened, with its head commit
+.SH EXAMPLES
+.nf
+silkpage commit                     # plan, and the Code to Commit site in dist/code-to-commit
+singine commit pr singine --plan dist/code-to-commit/xml/plan.xml          # what it would do
+singine commit pr singine --plan dist/code-to-commit/xml/plan.xml --yes
+singine commit pr silkpage --plan dist/code-to-commit/xml/plan.xml --yes   # after singine's
+.fi
+.SH SEE ALSO
+.BR silkpage (1),
+.BR git-merge-tree (1),
+.BR gh (1)

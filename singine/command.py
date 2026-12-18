@@ -5615,6 +5615,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .wp import add_wp_parser
     add_wp_parser(sub)
 
+    from .commit_plan import add_commit_parser
+    add_commit_parser(sub)
+
     from .edge import add_edge_parser
     add_edge_parser(sub)
 

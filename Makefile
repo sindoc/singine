@@ -13,7 +13,7 @@ FA_PROOF_FONT          ?= Amiri
 FA_PROOF_HB_FONT       ?= Noto Naskh Arabic
 FA_PROOF_FONTS         ?= Amiri Geeza\ Pro Al\ Bayan Damascus Baghdad Tahoma
 
-.PHONY: help status test test-core serve-core repl-core javac-core python-smoke py-test-xml py-test-transfer-flow py-test-multilingual-emotion py-test-photo py-test-photo-triage py-test-surface py-test-logseq-docbook py-test-domain py-test-install backlog-status install install-bash install-sh install-workstation manpath bridge-build bridge-sources xml-matrix knowyourai-list knowyourai-query auth-demo auth-uri auth-code model-catalog brew-clojure transfer-queue-demo transfer-stack-demo logseq-kernel-build logseq-kernel-sources logseq-kernel-search logseq-kernel-commit logseq-kernel-sync domain-schema domain-seed domain-event-log domain-tx-list domain-refdata-list domain-docs docs net-status net-ports presence-status panel-serve feeds-generate fa-proof-specimen fa-proof-showcase fa-proof-hb fa-proof-suite
+.PHONY: help status test test-core serve-core repl-core javac-core python-smoke py-test-xml py-test-transfer-flow py-test-multilingual-emotion py-test-photo py-test-photo-triage py-test-surface py-test-logseq-docbook py-test-commit-plan py-test-domain py-test-install backlog-status install install-bash install-sh install-workstation manpath bridge-build bridge-sources xml-matrix knowyourai-list knowyourai-query auth-demo auth-uri auth-code model-catalog brew-clojure transfer-queue-demo transfer-stack-demo logseq-kernel-build logseq-kernel-sources logseq-kernel-search logseq-kernel-commit logseq-kernel-sync domain-schema domain-seed domain-event-log domain-tx-list domain-refdata-list domain-docs docs net-status net-ports presence-status panel-serve feeds-generate fa-proof-specimen fa-proof-showcase fa-proof-hb fa-proof-suite
 
 help:
 	@printf "Singine commands:\n"
@@ -64,13 +64,14 @@ help:
 	@printf "  make domain-docs           Build DocBook + Javadoc HTML for Humble IDP\n"
 	@printf "  make docs                  Build all Singine + Humble IDP documentation\n"
 	@printf "  make py-test-logseq-docbook Run the Logseq to DocBook export tests\n"
+	@printf "  make py-test-commit-plan Run the singine commit tests\n"
 	@printf "  make py-test-domain        Run domain command Python tests\n"
 	@printf "  make py-test-install       Run install command Python tests\n"
 
 status:
 	git status -sb
 
-test: test-core python-smoke py-test-transfer-flow py-test-multilingual-emotion py-test-photo py-test-photo-triage py-test-surface py-test-logseq-docbook py-test-domain py-test-query py-test-install
+test: test-core python-smoke py-test-transfer-flow py-test-multilingual-emotion py-test-photo py-test-photo-triage py-test-surface py-test-logseq-docbook py-test-commit-plan py-test-domain py-test-query py-test-install
 
 test-core:
 	$(MAKE) -C core test
@@ -108,6 +109,9 @@ py-test-surface:
 
 py-test-logseq-docbook:
 	python3 -m unittest py.tests.test_logseq_docbook -v
+
+py-test-commit-plan:
+	python3 -m unittest py.tests.test_commit_plan -v
 
 py-test-domain:
 	python3 -m unittest py.tests.test_domain_commands -v
