@@ -17,6 +17,9 @@ singine-up, singine-down, singine-signal, singine-topics, singine-mandate, singi
 .PP
 .B singine topics
 .PP
+.B singine topic
+.BR list | add | note | done | show
+.PP
 .B singine message
 .BR send | list | read | receive | verify | retry
 .PP
@@ -78,6 +81,12 @@ is a different command, for reviewing email.
 .TP
 .BR "message receive" ", " "message verify"
 Read a message on standard input; check it and store it, or only check it.
+.TP
+.BR "topic list" " [" \-\-all "] [" "\-\-mandate \fINAME\fP" ]
+List the topics with their ids: what needs attention (the engine's pick first,
+marked *), what is parked, and what comes back later.
+.B \-\-all
+adds those that are done.
 .TP
 .B topic add \fITITLE\fP \-\-mandate \fINAME\fP \fR[\fB\-\-stream\fP \fIS\fR] [\fB\-\-recurrence\fP \fIR\fR]
 Add a topic. Each topic is an XML document in
