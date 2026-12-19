@@ -69,3 +69,12 @@ logo/*.pdf
 logo/*.pdf.png
 logo/*.svg.png
 logo/*_preview.png
+
+# LinkedIn and address book exports: other people's details
+/linkedin/
+*LinkedInDataExport*/
+Connections*.csv
+*LinkedInDataExport*.zip
+*.vcf
+/people*.csv
+/people*.xml

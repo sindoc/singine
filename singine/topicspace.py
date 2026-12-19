@@ -39,7 +39,7 @@ STATUSES = ("To do", "Active", "Done")
 SCHEDULED = "Scheduled"
 DAYS = {"daily": 1, "weekly": 7, "fortnightly": 14, "biweekly": 14}
 MONTHS = {"monthly": 1, "quarterly": 3, "yearly": 12, "annually": 12}
-SOURCES = ("feed", "dropbox", "kafka", "rabbitmq", "life-engine", "singine")
+SOURCES = ("feed", "dropbox", "kafka", "rabbitmq", "life-engine", "singine", "person")
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9 _.-]{0,39}")
 DOCBOOK = "http://docbook.org/ns/docbook"
 ET.register_namespace("db", DOCBOOK)          # a topic's <content> is DocBook, written as db:

@@ -15,7 +15,7 @@ The service offers the same steps over HTTPS on localhost, and the Decision
 Hub's messages (message.py) as JSON. Both ends show a certificate (certs.py):
 
     any party            GET /topics, POST /watermarks, /inbox, /address
-    singine, silkpage    GET /desk, /results/ID, POST /mandates, /actions
+    singine, silkpage    GET /desk, /results/ID, /people, POST /mandates, /actions, /people
     singine              GET /inbox, /inbox/KEY, POST /outbox
 
 There is deliberately no signal endpoint: a content server may ask for a
@@ -46,7 +46,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from . import certs, dropbox_bridge, dropbox_feed, kafka_reader, message, topicspace
+from . import certs, dropbox_bridge, dropbox_feed, kafka_reader, message, people, topicspace
 from .message import PARTY, Refused, openssl
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -519,6 +519,8 @@ class Handler(BaseHTTPRequestHandler):
             "/sources/*": (hub, lambda who, last, body: (source_feed(last), "application/atom+xml")),
             "/kafka": (hub, lambda who, last, body: kafka_reader.answer("", self.query)),
             "/kafka/**": (hub, lambda who, last, body: kafka_reader.answer(last, self.query)),
+            "/people": (hub, lambda who, last, body: people.answer("", self.query)),
+            "/people/*": (hub, lambda who, last, body: people.answer(last, self.query)),
         }, 200)
 
     def do_POST(self) -> None:
@@ -531,6 +533,7 @@ class Handler(BaseHTTPRequestHandler):
             "/outbox": (own, lambda who, last, body: asked_send(body)),
             "/address": (None, lambda who, last, body: announced(who, body)),
             "/kafka/forward": (hub, lambda who, last, body: kafka_reader.asked_forward(body)),
+            "/people": (hub, lambda who, last, body: people.asked_decision(body)),
             "/topics": (hub, lambda who, last, body: changed_topic("", body)),
             "/topics/**": (hub, lambda who, last, body: changed_topic(last, body)),
         }, 201)

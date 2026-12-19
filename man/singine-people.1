@@ -1,0 +1,132 @@
+.TH SINGINE-PEOPLE 1 "December 2026" "singine" "User Commands"
+.SH NAME
+singine-people \- the master dataset of your contacts and LinkedIn connections
+.SH SYNOPSIS
+.B singine people import
+.IR PATH ...
+.PP
+.BR "singine people status" | dataset
+.PP
+.B singine people find
+.RI [ WORD ...]
+.RI [ CONDITIONS ]
+.RB [ \-\-limit
+.IR N ]
+.RB [ \-\-xml ]
+.PP
+.B singine people export
+.IR FILE .csv| FILE .xml
+.RI [ WORD ...]
+.RI [ CONDITIONS ]
+.PP
+.B singine people show
+.I ID
+.PP
+.BR "singine people same" | different
+.I ID ID
+.PP
+.B singine people worked
+.I COMPANY ID\fR...
+.RB [ \-\-no ]
+.PP
+.B silkpage people
+.IR OUT .html
+.RI [ WORD ...]
+.RI [ CONDITIONS ]
+.SH DESCRIPTION
+Contact cards and LinkedIn connections are source records. Singine joins those of
+one person into one golden record.
+.B singine linkedin
+is another name for this command.
+.TP
+.B import
+Read a folder, LinkedIn's ZIP, Connections.csv, or contacts as .vcf. From
+LinkedIn, ask for a copy of your data (Settings, Data privacy); from Apple or
+Google Contacts, export vCard. An import replaces the previous one of the same
+kind, so name all .vcf files in one command. Decisions are kept. Of LinkedIn
+messages only who and when is used; the text is not stored.
+.TP
+.B find
+Every word must occur in the name, company, position, email, group or note, from
+the start of a word; words of one or two letters match whole words only.
+.B \-\-xml
+writes everyone found, with all details.
+.TP
+.B export
+Write everyone found, with all details, to a file only you can read.
+.TP
+.BR same ", " different
+Settle whether two records are one person. The last word counts.
+.TP
+.B worked
+Say that people work or worked at a company or, with
+.BR \-\-no ,
+that they never did. The last word counts.
+.TP
+.B dataset
+The dataset described, as XML: sources, completeness, issues.
+.SH CONDITIONS
+.TP
+.BI \-\-company " C" "\fR, " \-\-position " P"
+Words of the company or the position.
+.TP
+.BI \-\-worked " COMPANY"
+Works there now, or used to. LinkedIn says only where someone works now, so the
+past comes from an address at the company, a contact card that names it, and what
+you said with
+.BR worked .
+.TP
+.BI \-\-never " COMPANY"
+Everyone else: no sign that they ever worked there.
+.TP
+.BI \-\-since " DATE" "\fR, " \-\-until " DATE"
+Connected on LinkedIn since or until 2024, 2024-06 or 2024-06-01.
+.TP
+.BI \-\-show " WHICH"
+all (the default), linkedin, contacts, both, check (matches to look at), phone,
+email, unreachable.
+.TP
+.BI \-\-issue " CODE"
+match, possible, unreachable, name, email, phone, country, birthday.
+.TP
+.BI \-\-sort " ORDER"
+name, connected (latest first), oldest (earliest connection first), messages (most first), touch (latest message first).
+.SH MATCHING
+.TP
+.B sure
+Same email or phone and names that fit; same profile link; same name and company;
+or you said so. Nicknames count: Pieter (Piet) Jansen is also Piet Jansen.
+.TP
+.B likely
+Same full name, and no one else has it. Joined, and marked until you confirm it.
+.TP
+.B possible
+Namesakes, similar names, a shared number under another name. Never joined.
+.PP
+Two LinkedIn members are never joined, nor two full names that do not fit.
+.PP
+Name, company and position come from LinkedIn; the rest is kept from every record,
+with its source. Phone numbers are written as +32470123456. A number without a
+country is taken as Belgian or Iranian by its form, and marked as such.
+.PP
+The id of any record leads to its person, also after a join.
+.SH FILES
+.TP
+.I ~/.singine/governance/people/people.db
+All records and your decisions. Readable by you only; nothing is sent anywhere.
+Delete it to forget everyone.
+.TP
+.I ~/.singine/governance/ledger.jsonl
+Imports and decisions, without names.
+.SH EXAMPLES
+.nf
+singine people import linkedin/
+singine people find data governance \-\-company ing \-\-show phone
+singine people find \-\-sort messages \-\-limit 20
+singine people find \-\-issue match
+singine people export ex.csv \-\-worked collibra
+silkpage people directory.html \-\-worked collibra
+.fi
+.SH SEE ALSO
+.BR singine-up (1),
+.BR silkpage (1)
