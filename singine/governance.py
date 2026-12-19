@@ -6,6 +6,7 @@ singine decides and executes; silkpage prepares the documents people read.
     singine down                    stop the service
     singine signal entity 2         give every "entity" topic strength 2 (0 parks)
     singine topics                  topics as XML
+    singine topic list              topics as text: live, parked, waiting
     singine mandate < request.xml   signed mandate, if the topic is live
     singine act     < mandate.xml   run the mandated action, print its result
 
@@ -15,7 +16,7 @@ The service offers the same steps over HTTPS on localhost, and the Decision
 Hub's messages (message.py) as JSON. Both ends show a certificate (certs.py):
 
     any party            GET /topics, POST /watermarks, /inbox, /address
-    singine, silkpage    GET /desk, /results/ID, POST /mandates, /actions
+    singine, silkpage    GET /desk, /results/ID, /people, POST /mandates, /actions, /people
     singine              GET /inbox, /inbox/KEY, POST /outbox
 
 There is deliberately no signal endpoint: a content server may ask for a
@@ -46,7 +47,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from . import certs, dropbox_bridge, dropbox_feed, kafka_reader, message, topicspace
+from . import certs, dropbox_bridge, dropbox_feed, kafka_reader, message, people, topicspace
 from .message import PARTY, Refused, openssl
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -519,6 +520,8 @@ class Handler(BaseHTTPRequestHandler):
             "/sources/*": (hub, lambda who, last, body: (source_feed(last), "application/atom+xml")),
             "/kafka": (hub, lambda who, last, body: kafka_reader.answer("", self.query)),
             "/kafka/**": (hub, lambda who, last, body: kafka_reader.answer(last, self.query)),
+            "/people": (hub, lambda who, last, body: people.answer("", self.query)),
+            "/people/*": (hub, lambda who, last, body: people.answer(last, self.query)),
         }, 200)
 
     def do_POST(self) -> None:
@@ -531,6 +534,7 @@ class Handler(BaseHTTPRequestHandler):
             "/outbox": (own, lambda who, last, body: asked_send(body)),
             "/address": (None, lambda who, last, body: announced(who, body)),
             "/kafka/forward": (hub, lambda who, last, body: kafka_reader.asked_forward(body)),
+            "/people": (hub, lambda who, last, body: people.asked_decision(body)),
             "/topics": (hub, lambda who, last, body: changed_topic("", body)),
             "/topics/**": (hub, lambda who, last, body: changed_topic(last, body)),
         }, 201)
@@ -762,7 +766,7 @@ def add_governance_parsers(sub: argparse._SubParsersAction) -> None:
 
 
 def add_topic_parser(sub: argparse._SubParsersAction) -> None:
-    p = sub.add_parser("topic", help="Add a topic, note progress, or mark it done (or done for now, if it recurs)")
+    p = sub.add_parser("topic", help="List topics, add one, note progress, or mark it done (or done for now, if it recurs)")
     commands = p.add_subparsers(dest="topic_command", required=True)
     c = commands.add_parser("add", help="A new topic, parked until its mandate has strength")
     c.add_argument("title")
@@ -777,13 +781,52 @@ def add_topic_parser(sub: argparse._SubParsersAction) -> None:
     c = commands.add_parser("done", help="Done; a recurring topic is done for now and comes back when due")
     c.add_argument("id")
     c.add_argument("text", nargs="?", default="")
+    c = commands.add_parser("list", help="The topics with their ids: what needs attention, what is parked or waiting")
+    c.add_argument("--all", action="store_true", help="also the topics that are done")
+    c.add_argument("--mandate", help="only the topics of this mandate")
     c = commands.add_parser("show", help="A topic's document, with what the engine says about it")
     c.add_argument("id")
     p.set_defaults(func=cmd_topic)
 
 
+def topic_list(doc: ET.Element, everything: bool = False, mandate: Optional[str] = None) -> str:
+    """The topics as text, in the groups of the Decision Hub; the engine's pick comes first, marked *."""
+    groups: Dict[str, List[ET.Element]] = {"Needs attention": [], "Parked": [], "Back later": [], "Done": []}
+    for t in doc.findall("topic"):
+        if mandate and t.get("mandate", "").lower() != mandate.lower():
+            continue
+        group = ("Back later" if t.get("scheduled") == "yes" else "Needs attention" if t.get("live") == "yes"
+                 else "Parked" if t.get("status") in topicspace.OPEN else "Done")
+        groups[group].append(t)
+    groups["Needs attention"].sort(key=lambda t: t.get("next") != "yes")
+    groups["Back later"].sort(key=lambda t: t.get("due", ""))
+    done = len(groups["Done"])
+    if not everything:
+        groups["Done"] = []
+    lines: List[str] = []
+    for name, found in groups.items():
+        if not found:
+            continue
+        lines += [""] * bool(lines) + [f"{name} ({len(found)})"]
+        for t in found:
+            about = [f"{t.get('mandate')} {t.get('strength')}", t.get("stream", ""), t.get("recurrence", ""),
+                     f"back on {t.get('due')}" if name == "Back later" else ""]
+            lines.append(f"{'*' if t.get('next') == 'yes' else ' '} {t.get('id')}  {t.text}")
+            lines.append(" " * 20 + " | ".join(a for a in about if a))
+            if t.get("nextaction") and name != "Done":
+                lines.append(" " * 20 + f"Next: {t.get('nextaction')}")
+    if not lines:
+        lines = ["No open topics" + (f" under {mandate}" if mandate else "") + "."]
+    if done and not everything:
+        lines += ["", f"{done} done; show with --all"]
+    return "\n".join(lines)
+
+
 def cmd_topic(args: argparse.Namespace) -> int:
     try:
+        if args.topic_command == "list":
+            print(topic_list(topics(), args.all, args.mandate))
+            return 0
         if args.topic_command == "show":
             sys.stdout.buffer.write(to_bytes(topic_page(args.id)))
             return 0
@@ -796,7 +839,7 @@ def cmd_topic(args: argparse.Namespace) -> int:
             topic = changed_topic(f"{args.id}/note", json.dumps(body).encode())
         else:
             topic = changed_topic(f"{args.id}/done", json.dumps({"note": args.text}).encode())
-    except (Refused, KeyError) as exc:
+    except (Refused, KeyError, RuntimeError) as exc:
         print(f"singine: {exc.args[0] if exc.args else exc}", file=sys.stderr)
         return 1
     state = topic.get("status")

@@ -62,6 +62,22 @@ class GovernanceTest(unittest.TestCase):
         self.assertEqual(self.ran, ["Belgian entity & co"])
         self.assertEqual(ET.fromstring(g.result(ET.fromstring(mandate).get("id"))).get("ok"), "yes")
 
+    def test_topic_list(self):
+        doc = ET.fromstring(
+            '<topics><topic id="a" live="yes" mandate="m" strength="2" status="To do" nextaction="Call">Second</topic>'
+            '<topic id="b" live="yes" next="yes" mandate="m" strength="2" status="Active">First</topic>'
+            '<topic id="c" live="no" mandate="self" strength="0" status="To do">Asleep</topic>'
+            '<topic id="d" live="no" scheduled="yes" due="2026-12-20" mandate="m" strength="2" status="To do">Again</topic>'
+            '<topic id="e" live="no" mandate="m" strength="2" status="Done">Over</topic></topics>')
+        text = g.topic_list(doc)
+        order = [text.index(w) for w in ("Needs attention (2)", "* b  First", "  a  Second", "Next: Call",
+                                         "Parked (1)", "Asleep", "Back later (1)", "back on 2026-12-20", "1 done")]
+        self.assertEqual(order, sorted(order))
+        self.assertNotIn("Over", text)
+        self.assertIn("Over", g.topic_list(doc, everything=True))
+        self.assertNotIn("First", g.topic_list(doc, mandate="Self"))
+        self.assertEqual(g.topic_list(doc, mandate="none"), "No open topics under none.")
+
     def test_parked_topic_gets_no_mandate(self):
         self.strength = 0
         with self.assertRaises(g.Refused):

@@ -6531,6 +6531,10 @@ def build_parser() -> argparse.ArgumentParser:
     from .governance import add_governance_parsers
     add_governance_parsers(sub)
 
+    # ── people: the master dataset of contacts and LinkedIn connections ───────
+    from .people import add_people_parser
+    add_people_parser(sub)
+
     return parser
 
 
