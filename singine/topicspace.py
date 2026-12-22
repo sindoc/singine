@@ -22,6 +22,7 @@ import csv
 import fcntl
 import hashlib
 import io
+import json
 import os
 import re
 import xml.etree.ElementTree as ET
@@ -30,6 +31,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from . import message
 from .message import Refused
 
 COLUMNS = ["Topic", "Stream", "Status", "Mandate (source of legitimacy)", "Next action", "Last reviewed",
@@ -83,11 +85,29 @@ def next_due(recurrence: str, after: date) -> date:
 
 # ── storage ──────────────────────────────────────────────────────────────────
 
+def replace(path: Path, body: bytes, mode: int = 0o644, sure: bool = False) -> None:
+    """Write a file whole or not at all; `sure`: it is on the disk before this returns."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temporary = path.with_suffix(".tmp")
+    with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode), "wb") as f:
+        f.write(body)
+        if sure:
+            f.flush()
+            os.fsync(f.fileno())
+    temporary.replace(path)
+
+
+def journal() -> Path:
+    """The changes to topics' dates: undo.py."""
+    return message.home("singine") / "time" / "changes.json"
+
+
 class Space:
     def __init__(self, data_dir: Path):
         self.data = Path(data_dir)
         self.folder = self.data / "topics"
         self.csv = self.data / "topics.csv"
+        self.intent = self.folder / ".commit.json"       # a transaction that is being written
         self.mark = self.folder / ".topics.csv.sha256"   # what singine last wrote
 
     @contextmanager
@@ -96,9 +116,15 @@ class Space:
         with open(self.folder / ".lock", "w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             try:
+                self.finish()
                 yield
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
+
+    def snapshot(self) -> List[ET.Element]:
+        """All topics as they are between two changes, never halfway one. Not inside locked()."""
+        with self.locked():
+            return self.all()
 
     def path(self, tid: str) -> Path:
         if not re.fullmatch(r"[0-9a-f]{16}", tid or ""):
@@ -115,11 +141,31 @@ class Space:
         return [ET.parse(p).getroot() for p in sorted(self.folder.glob("[0-9a-f]*.xml"))]
 
     def save(self, topic: ET.Element) -> None:
+        replace(self.path(topic.get("id")), self.written_as(topic).encode())
+
+    @staticmethod
+    def written_as(topic: ET.Element) -> str:
         ET.indent(topic)
-        target = self.path(topic.get("id"))
-        temporary = target.with_suffix(".tmp")
-        temporary.write_bytes(ET.tostring(topic, encoding="utf-8", xml_declaration=True) + b"\n")
-        temporary.replace(target)
+        return ET.tostring(topic, encoding="utf-8", xml_declaration=True).decode() + "\n"
+
+    def commit(self, topics: List[ET.Element], changes: list) -> None:
+        """Save these topics and the journal as one, inside locked(). Once the intent is on the disk the change
+        is made: if this stops halfway, whoever takes the lock next finishes it. Before that, nothing happened."""
+        for topic in topics:
+            self.path(topic.get("id"))                   # refuses an id that is none
+        replace(self.intent, json.dumps({"topics": {t.get("id"): self.written_as(t) for t in topics},
+                                         "changes": changes}).encode(), 0o600, sure=True)
+        self.finish()
+
+    def finish(self) -> None:
+        try:
+            intent = json.loads(self.intent.read_bytes())
+        except FileNotFoundError:
+            return
+        for tid, text in intent["topics"].items():
+            replace(self.path(tid), text.encode(), sure=True)
+        replace(journal(), json.dumps(intent["changes"], indent=1).encode(), 0o600, sure=True)
+        self.intent.unlink()
 
     # ── topics.csv, for the life engine ──────────────────────────────────────
 

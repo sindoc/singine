@@ -9,6 +9,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from singine.message import Refused
 from singine import message
 from singine import people as pp
 
@@ -83,6 +84,30 @@ class PeopleTest(unittest.TestCase):
         found = pp.people().find(q, show=show)
         self.assertEqual(len(found), 1, [g["name"] for g in found])
         return found[0]
+
+    def test_a_picture_for_a_person(self):
+        self.load()
+        e = self.one("elodie")
+        jpeg = b"\xff\xd8\xff\xe0" + b"0" * 100
+        with self.assertRaises(Refused):
+            pp.asked_picture(f"{e['id']}/picture", b"<svg onload=alert(1)>")
+        with self.assertRaises(Refused):
+            pp.asked_picture(f"{e['id']}/picture", b"")               # nothing to take away yet
+        given = pp.asked_picture(f"{e['id']}/picture", jpeg)
+        self.assertEqual(given.get("id"), e["id"])
+        self.assertEqual(pp.picture_answer(f"{e['id']}/picture"), (jpeg, "image/jpeg"))
+        self.assertTrue(pp.person_xml(e["id"]).find("person").get("picture"))
+        folder = pp.pictures_dir()
+        self.assertEqual(oct(folder.stat().st_mode & 0o777), "0o700")
+        self.assertEqual(oct((folder / f"{e['id']}.jpg").stat().st_mode & 0o777), "0o600")
+        png = b"\x89PNG\r\n\x1a\n" + b"0" * 10
+        pp.asked_picture(f"{e['id']}/picture", png)                    # a new one replaces the old
+        self.assertEqual([f.name for f in folder.iterdir()], [f"{e['id']}.png"])
+        pp.asked_picture(f"{e['id']}/picture", b"")
+        with self.assertRaises(KeyError):
+            pp.picture_answer(f"{e['id']}/picture")
+        with self.assertRaises(KeyError):
+            pp.asked_picture("0000000000000000/picture", jpeg)
 
     def test_import(self):
         report, data = self.load()
