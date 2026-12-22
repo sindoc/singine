@@ -44,6 +44,7 @@ import re
 import sqlite3
 import sys
 import unicodedata
+import time
 import urllib.parse
 import xml.etree.ElementTree as ET
 import zipfile
@@ -692,6 +693,107 @@ def say_worked(key: str, company: str, verdict: str) -> None:
 
 # ── XML, for SilkPage ────────────────────────────────────────────────────────
 
+# ── pictures: one per person, given by you (pasted or dropped on their page) ──
+
+MAX_PICTURE = 3 * 1024 * 1024
+PICTURE_KINDS = (("jpg", "image/jpeg"), ("png", "image/png"), ("webp", "image/webp"), ("gif", "image/gif"))
+_seen_pictures: Tuple[object, Dict[str, Tuple[Path, int]]] = (None, {})
+
+
+def pictures_dir() -> Path:
+    return message.home("singine") / "people" / "pictures"
+
+
+def picture_kind(data: bytes) -> Optional[str]:
+    """The picture's extension, from its first bytes: a JPEG, PNG, WebP or GIF, nothing else."""
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "webp"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "gif"
+    return None
+
+
+def pictured() -> Dict[str, Tuple[Path, int]]:
+    """Record key -> (file, when it was given); read again only when the folder changed."""
+    global _seen_pictures
+    folder = pictures_dir()
+    state = folder.stat().st_mtime_ns if folder.exists() else None
+    if state is None:
+        return {}
+    if _seen_pictures[0] != state:
+        found = {}
+        for f in folder.iterdir():
+            key, _, ext = f.name.partition(".")
+            if ext in dict(PICTURE_KINDS) and re.fullmatch(r"[0-9a-f]{16}", key):
+                found[key] = (f, int(f.stat().st_mtime))
+        _seen_pictures = (state, found)
+    return _seen_pictures[1]
+
+
+def picture_of(g: dict) -> Optional[Tuple[Path, int]]:
+    """A golden record's picture, kept under the id of any of its records, so a join or an import keeps it."""
+    have = pictured()
+    for key in [g["id"], *(r["key"] for r in g["records"])]:
+        if key in have:
+            return have[key]
+    return None
+
+
+def keep_picture(key: str, data: bytes) -> ET.Element:
+    g = people().get(key)
+    ext = picture_kind(data)
+    if not ext:
+        raise Refused("That is not a picture singine keeps: a JPEG, PNG, WebP or GIF.")
+    if len(data) > MAX_PICTURE:
+        raise Refused("That picture is larger than 3 MB.")
+    folder = pictures_dir()
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    drop_picture(key, missing_ok=True)
+    temporary = folder / f".{g['id']}.tmp"
+    with open(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+        f.write(data)
+    temporary.replace(folder / f"{g['id']}.{ext}")
+    message.record("singine", "people-picture", given="yes")
+    return element(None, "picture", id=g["id"], at=str(int(time.time())))
+
+
+def drop_picture(key: str, missing_ok: bool = False) -> ET.Element:
+    g = people().get(key)
+    gone = False
+    for k in [g["id"], *(r["key"] for r in g["records"])]:
+        for ext, _ in PICTURE_KINDS:
+            f = pictures_dir() / f"{k}.{ext}"
+            if f.exists():
+                f.unlink()
+                gone = True
+    if not gone and not missing_ok:
+        raise Refused(f"{g['name']} has no picture.")
+    return element(None, "picture", id=g["id"], removed="yes")
+
+
+def picture_answer(rest: str):
+    """GET /people/ID/picture: the picture itself."""
+    key, _, what = rest.partition("/")
+    if what != "picture":
+        raise KeyError(rest)
+    found = picture_of(people().get(key))
+    if not found:
+        raise KeyError(f"No picture for {key}")
+    return found[0].read_bytes(), dict(PICTURE_KINDS)[found[0].suffix[1:]]
+
+
+def asked_picture(rest: str, body: bytes) -> ET.Element:
+    """POST /people/ID/picture: the picture's bytes keep it; an empty body takes it away."""
+    key, _, what = rest.partition("/")
+    if what != "picture":
+        raise KeyError(rest)
+    return keep_picture(key, body) if body else drop_picture(key)
+
+
 def element(parent: Optional[ET.Element], tag: str, text: str = "", **attributes) -> ET.Element:
     values = {k: CONTROL.sub("\ufffd", str(v)) for k, v in attributes.items() if v not in ("", None)}
     e = ET.Element(tag, values) if parent is None else ET.SubElement(parent, tag, values)
@@ -713,7 +815,8 @@ def person_element(parent: ET.Element, g: dict, full: bool = False, reach: bool 
                 possible=len(g["possible"]) or "", email=len(g["emails"]) or "", phone=len(g["phones"]) or "",
                 linkedin="yes" if g["records"][0]["source"] == "linkedin" else "",
                 contacts=sum(r["source"] == "contacts" for r in g["records"]) or "",
-                messages=exchanged(g) or "", last=last(g), worked=status, why=why)
+                messages=exchanged(g) or "", last=last(g), worked=status, why=why,
+                picture=(picture_of(g) or (None, ""))[1])
     if reach or full:
         e.attrib.update({k: v for k, v in (("url", safe(g["url"])), ("initial", letter if "A" <= letter <= "Z" else "Other")) if v})
     if reach and not full:

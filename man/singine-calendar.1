@@ -1,0 +1,184 @@
+.TH SINGINE-CALENDAR 1 "2026-12-20" "singine" "User Commands"
+.SH NAME
+singine-calendar \- your weeks and seasons in the Gregorian and the Jalali calendar, with topics on them
+.SH SYNOPSIS
+.B singine calendar
+.PP
+.B singine calendar week
+.RI [ DATE ]
+.PP
+.B singine calendar put
+.I TOPIC DATE
+.RB [ \-\-on
+.BR day | week | season ]
+.RB [ \-\-repeat
+.BR weekly | yearly\-jalali | yearly\-gregorian ]
+.PP
+.B singine calendar remove
+.I TOPIC WHEN
+.PP
+.B singine calendar plan
+.RI [ DATE ]
+.RB [ \-\-set
+.IR BLOCK = TOPIC ]
+.RB [ \-\-accept ]
+.PP
+.B singine calendar undo
+.RI [ CHANGE ]
+.RB [ \-\-dry\-run ]
+.PP
+.B singine calendar history
+.PP
+.B singine calendar import
+.IR FILE ...
+.PP
+.B singine calendar connect
+.RI [ ADDRESS ]
+.PP
+.B singine calendar sign\-in
+.PP
+.B singine calendar sync
+.RB [ \-\-dry\-run ]
+.PP
+.B singine calendar disconnect
+.RB [ \-\-clear ]
+.PP
+.B singine calendar xml
+.RI [ ENTITY ]
+.SH DESCRIPTION
+Without a command: today in both calendars, and the next stops. The same is drawn
+under Time in the Decision Hub, see
+.BR silkpage (1).
+.PP
+A year runs from Nowruz to Nowruz, and its quarters are the seasons. A week runs
+from Saturday to Friday; week 1 has Nowruz in it. A
+.I DATE
+is written in either calendar: 2026-12-21, 1405-09-30, today or tomorrow.
+.TP
+.B put
+Put a topic on a day, on the week or season of that day, once or again and again.
+The dates are kept in the topic's own document.
+.TP
+.B remove
+Take it off again.
+.B singine calendar week
+shows the two ids.
+.TP
+.B plan
+Propose a topic for each work block of a day: next Saturday, if you name none. The
+blocks are that day's weekly routines named like \(lqsilkpage: build\(rq, without
+Planning. A block gets a topic of its own stream, or else the next in line; topics
+whose mandate is parked are left out unless you put them on that day or week.
+.B \-\-set 10:00=TOPIC
+puts another one in the block that starts then,
+.B =none
+leaves it empty. Nothing is kept until you add
+.BR \-\-accept ;
+then the plan is written to Google Calendar too. Accepting again replaces it.
+.TP
+.B undo
+Take back the last change to topics' dates as a whole: a plan, a topic put on a date
+or taken off one. What was there before comes back, and Google Calendar follows.
+Run it again for the change before. With a
+.I CHANGE
+from
+.BR "singine calendar history" ,
+that one; if its dates have changed since, nothing is undone and the later change
+goes first.
+.IP
+A change is committed in singine first, whole or not at all, and then sent to Google
+Calendar. When Google cannot be reached it waits, which
+.B history
+says, and singine's service keeps trying. Running
+.B undo
+again then finishes that undo; it does not take back another change.
+.TP
+.B import
+Read an .ics file, as Apple and Google Calendar export it, or the life engine's
+calendar\-events.csv. A file replaces what an earlier one of the same calendar
+brought. Only titles, times and recurrence are kept, not notes, guests or places.
+Events with a recurrence singine cannot read are left out and counted.
+.TP
+.B xml
+A time entity as silkpage gets it: year/1405, season/1405\-4, week/DATE, day/DATE
+or cycles.
+.SH GOOGLE CALENDAR
+Reading and writing are two permissions.
+.TP
+.B connect
+Read a Google calendar. The
+.I ADDRESS
+is its secret address in iCal format, from the calendar's settings under
+Integrate calendar; left out, it is asked for and stays out of the shell's
+history. Whoever has that address can read the calendar.
+.TP
+.B sign\-in
+Let singine write to that calendar, in the browser, signed in as its owner.
+The permission it asks for is
+https://www.googleapis.com/auth/calendar.events. See
+.BR "TURN ON WRITING" .
+.TP
+.B sync
+Read the calendar now, and write topics' dates to it as private, all\-day events
+that do not block time. With
+.B \-\-dry\-run
+it only says what it would write. Singine changes and removes only events it
+made, and is the source for their titles and dates. A yearly date is written
+three years ahead.
+.TP
+.B disconnect
+Forget the address and the sign\-in; with
+.B \-\-clear
+remove the events singine made first.
+.PP
+While
+.BR "singine up" 's
+service runs, it reads the calendar every quarter of an hour and, once you have
+run
+.B sync
+yourself, writes changed dates within a minute or so. Trouble is shown on the
+Time page.
+.SH TURN ON WRITING
+The calendar has its own app registration, in a Google Cloud project of yours.
+Its owner and project id are kept out of the code, in
+~/.config/singine/google/calendar\-account.json as
+{"owner": "ACCOUNT", "project": "PROJECT\-ID"}, mode 600; see
+docs/private\-data.md. Google Photos uses another project, and neither reads the other's files.
+.IP 1. 3
+In that project: the Google Calendar API is enabled; the consent screen lists the
+scope above; and, while the app is in testing, your Google account is a
+test user. Google ends a sign\-in after seven days while the app is in testing.
+.IP 2. 3
+Download the JSON of the desktop client \(lqsingine\-calendar\(rq, save it as
+~/.config/singine/google/calendar\-oauth\-client.json, and give it mode 600.
+.IP 3. 3
+Run
+.BR "singine calendar sign\-in" ,
+then
+.BR "singine calendar sync \-\-dry\-run" ,
+then
+.BR "singine calendar sync" .
+.SH FILES
+.TP
+.I ~/.singine/governance/time/changes.json
+The last 200 changes to topics' dates, for undo; readable by you only.
+.TP
+.I ~/.singine/governance/time/google.json
+The secret address; readable by you only.
+.TP
+.I ~/.config/singine/google/calendar\-oauth\-client.json
+The app registration; SINGINE_GOOGLE_CALENDAR_CLIENT names another place.
+.TP
+.I ~/.config/singine/google/calendar\-token.json
+The sign\-in; readable by you only. SINGINE_GOOGLE_CALENDAR_TOKEN names another place.
+.TP
+.I ~/.singine/governance/time/calendar.xml
+What was imported; readable by you only.
+.SH EXAMPLES
+.nf
+singine calendar put 0123456789abcdef 1405\-09\-30 \-\-repeat yearly\-jalali
+singine calendar import ~/Desktop/Home.ics
+.fi
+.SH SEE ALSO
+.BR singine\-up (1),
+.BR silkpage (1)

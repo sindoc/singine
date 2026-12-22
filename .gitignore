@@ -26,6 +26,10 @@ venv/
 .env
 *.pem
 *.key
+client_secret*.json
+*-client-secret.json
+calendar-oauth-client.json
+calendar-token.json
 
 # Tmp
 today/

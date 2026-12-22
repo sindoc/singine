@@ -16,7 +16,7 @@ The service offers the same steps over HTTPS on localhost, and the Decision
 Hub's messages (message.py) as JSON. Both ends show a certificate (certs.py):
 
     any party            GET /topics, POST /watermarks, /inbox, /address
-    singine, silkpage    GET /desk, /results/ID, /people, POST /mandates, /actions, /people
+    singine, silkpage    GET /desk, /results/ID, /people, /time, POST /mandates, /actions, /people, /time
     singine              GET /inbox, /inbox/KEY, POST /outbox
 
 There is deliberately no signal endpoint: a content server may ask for a
@@ -47,7 +47,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
-from . import certs, dropbox_bridge, dropbox_feed, kafka_reader, message, people, topicspace
+from . import certs, dropbox_bridge, dropbox_feed, google_calendar, kafka_reader, message, people, timespace, topicspace
 from .message import PARTY, Refused, openssl
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -155,6 +155,8 @@ def topic_page(topic_id: str) -> ET.Element:
                 if t.get(name):
                     page.set(name, t.get(name))
             page.set("pick", t.get("next", "no"))           # the topic the engine says to work on now
+            for w in page.findall("when"):
+                w.text = timespace.label(w)
             return page
     raise KeyError(f"No topic has the id {topic_id}")
 
@@ -472,7 +474,8 @@ class Handler(BaseHTTPRequestHandler):
         body = b""
         if self.command == "POST":
             length = self.headers.get("Content-Length", "")
-            if not length.isdigit() or int(length) > (message.MAX_MESSAGE if as_json else MAX_BODY):
+            most = message.MAX_MESSAGE if as_json else people.MAX_PICTURE if url.path.endswith("/picture") else MAX_BODY
+            if not length.isdigit() or int(length) > most:
                 self.close_connection = True
                 return say(413, "error", "The document is missing or too large.")
             body = self.rfile.read(int(length))
@@ -522,6 +525,9 @@ class Handler(BaseHTTPRequestHandler):
             "/kafka/**": (hub, lambda who, last, body: kafka_reader.answer(last, self.query)),
             "/people": (hub, lambda who, last, body: people.answer("", self.query)),
             "/people/*": (hub, lambda who, last, body: people.answer(last, self.query)),
+            "/people/**": (hub, lambda who, last, body: people.picture_answer(last)),
+            "/time": (hub, lambda who, last, body: timespace.answer(SPACE, "")),
+            "/time/**": (hub, lambda who, last, body: timespace.answer(SPACE, urllib.parse.unquote(last))),
         }, 200)
 
     def do_POST(self) -> None:
@@ -535,6 +541,8 @@ class Handler(BaseHTTPRequestHandler):
             "/address": (None, lambda who, last, body: announced(who, body)),
             "/kafka/forward": (hub, lambda who, last, body: kafka_reader.asked_forward(body)),
             "/people": (hub, lambda who, last, body: people.asked_decision(body)),
+            "/people/**": (hub, lambda who, last, body: people.asked_picture(last, body)),
+            "/time": (hub, lambda who, last, body: timespace.asked(SPACE, body)),
             "/topics": (hub, lambda who, last, body: changed_topic("", body)),
             "/topics/**": (hub, lambda who, last, body: changed_topic(last, body)),
         }, 201)
@@ -570,6 +578,7 @@ class Server(ThreadingHTTPServer):
 def serve(port: int) -> None:
     server = Server(port)
     signals.signal(signals.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
+    google_calendar.start(SPACE)
     server.serve_forever()
 
 
@@ -763,6 +772,7 @@ def add_governance_parsers(sub: argparse._SubParsersAction) -> None:
     certs.add_cert_parser(sub)
     kafka_reader.add_kafka_parser(sub)
     add_topic_parser(sub)
+    timespace.add_calendar_parser(sub)
 
 
 def add_topic_parser(sub: argparse._SubParsersAction) -> None:
