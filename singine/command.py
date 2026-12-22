@@ -6535,6 +6535,10 @@ def build_parser() -> argparse.ArgumentParser:
     from .people import add_people_parser
     add_people_parser(sub)
 
+    # ── private: your content in the private repository ──────────────────────
+    from .private_content import add_private_parser
+    add_private_parser(sub)
+
     return parser
 
 

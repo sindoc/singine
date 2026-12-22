@@ -32,6 +32,90 @@ Workspace notes:
 
 Start with `make help` at the repo root, or `make help` in `core/` and `docker/` for subproject-specific commands.
 
+## Key functionality, by example
+
+### 🖧 The engine behind the Decision Hub
+
+SilkPage renders pages; singine answers them. `singine up` starts the governance
+service on `https://localhost:8451`, with a certificate for each party (mutual TLS).
+The hub asks it for XML and turns that into HTML.
+
+```bash
+singine up                      # start the service (singine down stops it)
+singine calendar xml week/today # the XML the hub's Week page is rendered from
+```
+
+### 📅 Time in three calendars
+
+Years, seasons, weeks and days in the Gregorian and Jalali calendars, with the Hijri one
+alongside. Jalali and Hijri dates are written in their own script (۱۳ تیر, ۱۳ رجب ۱۴۴۸).
+
+```bash
+singine calendar week                          # topics, routines and appointments this week
+singine calendar put 1a2b 1405-10-30 --on week # a topic on a week, by either calendar's date
+singine calendar put 1a2b 2026-12-21 --repeat yearly-jalali
+singine calendar plan                          # a topic for each work block of the Saturday ahead
+singine calendar undo                          # take back the last change, here and in Google
+```
+
+### 🎂 Occasions and birthdays
+
+Each birthday is kept in the calendar the person remembers it by, so it falls on the right
+day every year. Iran's Jalali and Hijri days and another country's public holidays sit on
+the same wheel.
+
+```bash
+singine calendar birthday add Parisa ۱۳ تیر --notes "a friend"   # Jalali
+singine calendar birthday add Bijan "Dec 31"                     # Gregorian
+singine calendar birthday export ~/Downloads/birthdays.ics        # or .csv
+singine calendar occasions --days 30                             # what is coming
+singine calendar holidays add be                                 # Belgium, from Google's public calendar
+```
+
+### 🔄 Google Calendar
+
+```bash
+singine calendar connect        # read: asks for the calendar's secret iCal address
+singine calendar sign-in        # write topics' dates as private events (OAuth)
+singine calendar sync --dry-run
+```
+
+### 👥 People
+
+One golden record per person from your contacts and LinkedIn connections (Union-Find),
+and a picture each, pasted on the hub's People pages.
+
+```bash
+singine people import ~/Downloads/linkedin/ ~/Downloads/contacts.vcf
+singine people find data governance --company ing --show phone
+singine people same ID ID       # you know they are one person (or: different)
+```
+
+### 🗂 Topics
+
+```bash
+singine topic add "Renew the passport" --mandate personal
+singine topic list
+singine topic done 1a2b
+```
+
+### 🔒 Your content and the code
+
+The code here is public; what you tell singine is not. It lives in `~/.singine/governance`
+(mode 600). `singine private` saves it to a private repository (sindoc/private-content on
+Bitbucket). Secrets (keys, tokens, OAuth clients) are never copied anywhere.
+
+```bash
+singine private status          # what would be saved, and where to
+singine private save --push     # commit it to the private repository, and push
+singine private restore         # a new machine: copy it back
+```
+
+This repository refuses user content. `content-policy` says what may be committed. It is
+checked on every push and pull request (`.github/workflows/content.yml`) and before each
+commit once you run `make hooks`. Where each kind of private data lives:
+[`docs/private-data.md`](docs/private-data.md).
+
 ## Singine command
 
 Install a stable local `singine` command with POSIX shell support:

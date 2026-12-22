@@ -1,0 +1,72 @@
+# What may be committed to this public repository: singine's code, tests with made-up
+# data, and documentation. What you tell singine (birthdays, people, pictures, topics'
+# dates) lives in ~/.singine/governance and is saved to the private content repository
+# with `singine private save`: docs/private-data.md.
+# Checked by tools/content-check.py, on every push and pull request (.github/workflows/content.yml)
+# and before each commit (.githooks/pre-commit, after `make hooks`).
+
+# ── code and documentation ──
+allow .gitattributes
+allow .gitignore
+allow .npmignore
+allow .github/**
+allow .githooks/**
+allow .meta/**
+allow content-policy
+allow *.md
+allow MANIFEST.in
+allow Makefile
+allow build.gradle
+allow build.xml
+allow package.json
+allow pom.xml
+allow setup.py
+allow singine-net.el
+allow ai/**
+allow ansible/**
+allow ballerina/**
+allow bin/**
+allow core/**
+allow docker/**
+allow docs/**
+allow elisp/**
+allow examples/**
+allow io.lutino.mcp/**
+allow logo/**
+allow logseq/**
+allow man/**
+allow nannyml/**
+allow notebooks/**
+allow photos/**
+allow public_html/**
+allow py/**
+allow runtime/**
+allow rust/**
+allow scenarios/**
+allow schema/**
+allow silkpage/**
+allow singine/**
+allow soda/**
+allow tools/**
+allow vocab/**
+
+# ── never, wherever it is ──
+deny **/birthdays*
+deny **/hijri.xml
+deny **/people.db
+deny **/pictures/**
+deny **/*.db
+deny **/*.sqlite
+deny **/*.sqlite3
+deny **/*.vcf
+deny **/Connections.csv
+deny **/*photo-classification*
+deny **/people*.html
+deny **/directory*.html
+deny **/*.key
+deny **/*.pem
+deny **/client_secret*.json
+deny **/*-client-secret.json
+deny **/*token*.json
+deny **/calendar-account.json
+deny **/.env
