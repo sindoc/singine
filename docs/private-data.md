@@ -100,6 +100,33 @@ it to singine. A picture given as a link is fetched over https only, at most 3 M
 - Birthdays, people and pictures do not leave the machine, except in the files you
   download yourself (`birthdays.csv`, `birthdays.ics`, `singine people export`).
 
+## The private repository
+
+Content (not secrets) is saved to sindoc/private-content on Bitbucket, a private
+repository cloned at `~/ws/private-content` (`SINGINE_PRIVATE_CONTENT`):
+
+```bash
+singine private status          # each content path, and where it goes
+singine private save --push     # copy, commit, push; people.db through SQLite's backup
+singine private restore         # copy back, mode 600
+```
+
+What is saved is the list `CONTENT` in `singine/private_content.py`: birthdays, Hijri
+overrides, holiday calendars, topics' dates, the undo journal, `people.db`, the pictures,
+and the hub's feed list. It refuses a folder with a `content-policy` (a public code
+repository) and one that pushes to the public repositories on GitHub. The private
+repository's own `.gitignore` refuses keys, tokens and OAuth files as well.
+
+## Enforced in the public repositories
+
+singine and silkpage each have a `content-policy`: `allow` lines for code, `deny` lines for
+user content wherever it is. Anything not allowed is refused. `tools/content-check.py`
+applies it:
+
+- on GitHub, on every push and pull request (`.github/workflows/content.yml`). Make the
+  `content` check required on `main`.
+- before each commit, after `make hooks` (`.githooks/pre-commit`).
+
 ## Before a commit
 
 ```bash
