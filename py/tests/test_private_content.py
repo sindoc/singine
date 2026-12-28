@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from singine import message, private_content as pc
+from singine import governance, message, private_content as pc
 from singine.message import Refused
 
 
@@ -37,7 +37,9 @@ class PrivateContent(unittest.TestCase):
         with sqlite3.connect(self.singine / "people" / "people.db") as db:
             db.execute("create table person (name text)")
             db.execute("insert into person values ('Leila')")
-        for p in (patch.dict(message.HOMES, {"singine": self.singine, "silkpage": self.silkpage}),
+        self.life = root / "life"
+        for p in (patch.object(governance, "DATA_DIR", self.life),
+                  patch.dict(message.HOMES, {"singine": self.singine, "silkpage": self.silkpage}),
                   patch.dict(os.environ, {"SINGINE_PRIVATE_CONTENT": str(self.repo)})):
             p.start()
             self.addCleanup(p.stop)
@@ -59,6 +61,20 @@ class PrivateContent(unittest.TestCase):
         back = self.singine / "time" / "birthdays.xml"
         self.assertIn("Parisa", back.read_text())
         self.assertEqual(back.stat().st_mode & 0o777, 0o600)
+
+    def test_topics_are_saved_and_restored(self):
+        (self.life / "topics").mkdir(parents=True)
+        topic, table = self.life / "topics" / "0123456789abcdef.xml", self.life / "topics.csv"
+        topic.write_text("<topic>Renew the passport</topic>")
+        table.write_text("Topic,Stream\nRenew the passport,Home\n")
+        (self.life / "topics" / ".lock").write_text("")
+        pc.save()
+        self.assertFalse((self.repo / "life-engine/topics/.lock").exists())
+        topic.unlink()
+        table.unlink()
+        pc.restore()
+        self.assertIn("Renew the passport", topic.read_text())
+        self.assertIn("Home", table.read_text())
 
     def test_never_into_a_public_code_repository(self):
         (self.repo / "content-policy").write_text("allow **\n")

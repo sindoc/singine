@@ -4,8 +4,8 @@
     singine private save [--push]     copy your content into the private repository, and commit
     singine private restore           copy it back from there (a new machine)
 
-What you tell singine and the Decision Hub (birthdays, people and their pictures, topics'
-dates, the feeds you follow) is content. The code that renders it is public, on GitHub;
+What you tell singine and the Decision Hub (topics and their dates, birthdays, people and
+their pictures, the feeds you follow) is content. The code that renders it is public, on GitHub;
 the content goes to a private repository, by default the clone of sindoc/private-content
 at ~/ws/private-content ($SINGINE_PRIVATE_CONTENT). Each public repository's
 content-policy refuses it there.
@@ -38,9 +38,21 @@ CONTENT: Tuple[Tuple[str, str], ...] = (
     ("singine", "people/people.db"),
     ("singine", "people/pictures"),
     ("silkpage", "feeds/feeds.json"),
+    ("life-engine", "topics"),
+    ("life-engine", "topics.csv"),
+    ("life-engine", "signals.rktd"),
+    ("life-engine", "calendar-events.csv"),
 )
 SECRET = ("tls", "token", "google.json", "calendar-token.json", "calendar-oauth-client.json",
           "calendar-account.json", ".lock", ".new")
+
+
+def home(party: str) -> Path:
+    """Where a party keeps its content; the life engine's is the topic space ($SINGINE_LIFE_DATA)."""
+    if party == "life-engine":
+        from . import governance
+        return governance.DATA_DIR
+    return message.home(party)
 
 
 def repository() -> Path:
@@ -114,7 +126,7 @@ def mirror(source: Path, target: Path) -> List[str]:
 
 def status() -> List[Tuple[str, Path, Path, bool]]:
     repo = repository()
-    return [(party, message.home(party) / rel, place(party, rel, repo), (message.home(party) / rel).exists())
+    return [(party, home(party) / rel, place(party, rel, repo), (home(party) / rel).exists())
             for party, rel in CONTENT]
 
 
@@ -122,7 +134,7 @@ def save(push: bool = False) -> str:
     repo = checked()
     changed = []
     for party, rel in CONTENT:
-        source = message.home(party) / rel
+        source = home(party) / rel
         if source.exists():
             changed += mirror(source, place(party, rel, repo))
     there = sorted(party for party in {party for party, _ in CONTENT} if (repo / party).exists())
@@ -145,7 +157,7 @@ def restore() -> str:
     for party, rel in CONTENT:
         source = place(party, rel, repo)
         if source.exists():
-            target = message.home(party) / rel
+            target = home(party) / rel
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             n += len(mirror(source, target))
             for p in [target, *(target.rglob("*") if target.is_dir() else [])]:
@@ -171,7 +183,7 @@ def cmd_private(args: argparse.Namespace) -> int:
 
 
 def add_private_parser(sub: argparse._SubParsersAction) -> None:
-    p = sub.add_parser("private", help="Save your content (birthdays, people, pictures, feeds) to the private repository",
+    p = sub.add_parser("private", help="Save your content (topics, birthdays, people, pictures, feeds) to the private repository",
                        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     s = p.add_subparsers(dest="private_command")
     s.add_parser("status", help="what would be saved, and where to")
