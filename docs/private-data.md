@@ -24,7 +24,7 @@ Both state folders can be moved with environment variables:
 |---|---|---|
 | `SINGINE_GOVERNANCE` | `~/.singine/governance` | singine's state (`message.home("singine")`) |
 | `SILKPAGE_STATE` | `~/.silkpage` | the hub's state (`message.home("silkpage")`) |
-| `SINGINE_LIFE_DATA` | `<repo>/data` | the topic space: topics as XML documents |
+| `SINGINE_LIFE_DATA` | `~/ws/life-engine/data` | the topic space: topics as XML documents |
 | `SINGINE_GOOGLE_CALENDAR_ACCOUNT` | `~/.config/singine/google/calendar-account.json` | owner and project of the calendar app |
 | `SINGINE_GOOGLE_CALENDAR_CLIENT` | `~/.config/singine/google/calendar-oauth-client.json` | the OAuth client |
 | `SINGINE_GOOGLE_CALENDAR_TOKEN` | `~/.config/singine/google/calendar-token.json` | the sign-in |
@@ -111,7 +111,8 @@ singine private save --push     # copy, commit, push; people.db through SQLite's
 singine private restore         # copy back, mode 600
 ```
 
-What is saved is the list `CONTENT` in `singine/private_content.py`: birthdays, Hijri
+What is saved is the list `CONTENT` in `singine/private_content.py`: the topic space
+(`topics/`, `topics.csv`, `signals.rktd`, `calendar-events.csv`), birthdays, Hijri
 overrides, holiday calendars, topics' dates, the undo journal, `people.db`, the pictures,
 and the hub's feed list. It refuses a folder with a `content-policy` (a public code
 repository) and one that pushes to the public repositories on GitHub. The private
