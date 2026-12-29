@@ -1068,6 +1068,7 @@ def add_calendar_parser(sub: argparse._SubParsersAction) -> None:
     google_calendar.add_parsers(commands)
     occasions.add_parsers(commands)
     planner.add_parser(commands)
+    freetime.add_parser(commands)
     undo.add_parsers(commands)
     c = commands.add_parser("week", help="One week: topics, routines and appointments")
     c.add_argument("date", nargs="?", default="", help="any day in it, in either calendar: 2026-12-21 or 1405-09-30")
@@ -1085,4 +1086,4 @@ def add_calendar_parser(sub: argparse._SubParsersAction) -> None:
     c.add_argument("entity", nargs="?", default="", help="year/1405, season/1405-4, week/DATE, day/DATE or cycles")
 
 
-from . import google_calendar, occasions, planner, undo  # noqa: E402  (they need the names above)
+from . import freetime, google_calendar, occasions, planner, undo  # noqa: E402  (they need the names above)

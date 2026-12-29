@@ -7,6 +7,9 @@ singine-calendar \- your weeks and seasons in the Gregorian and the Jalali calen
 .B singine calendar week
 .RI [ DATE ]
 .PP
+.B singine calendar free
+.RI [ WHEN ]
+.PP
 .B singine calendar put
 .I TOPIC DATE
 .RB [ \-\-on
@@ -54,6 +57,10 @@ A year runs from Nowruz to Nowruz, and its quarters are the seasons. A week runs
 from Saturday to Friday; week 1 has Nowruz in it. A
 .I DATE
 is written in either calendar: 2026-12-21, 1405-09-30, today or tomorrow.
+.TP
+.B free
+Where there is room between your appointments: today, tomorrow, in 2 days, next week. See
+.BR singine\-calendar\-free (1).
 .TP
 .B put
 Put a topic on a day, on the week or season of that day, once or again and again.
@@ -180,5 +187,6 @@ singine calendar put 0123456789abcdef 1405\-09\-30 \-\-repeat yearly\-jalali
 singine calendar import ~/Desktop/Home.ics
 .fi
 .SH SEE ALSO
+.BR singine\-calendar\-free (1),
 .BR singine\-up (1),
 .BR silkpage (1)
