@@ -1,0 +1,98 @@
+.TH SINGINE-CALENDAR-FREE 1 "2026-12-29" "singine" "User Commands"
+.SH NAME
+singine-calendar-free \- find the free spots between your appointments
+.SH SYNOPSIS
+.B singine calendar free
+.RI [ WHEN ]
+.RB [ \-\-from
+.IR TIME ]
+.RB [ \-\-to
+.IR TIME ]
+.RB [ \-\-at\-least
+.IR MINUTES ]
+.RB [ \-\-zone
+.IR ZONE ]
+.RB [ \-\-busy ]
+.SH DESCRIPTION
+Shows, day by day, where there is room between your appointments, and how long each
+spot is. It only reads.
+.PP
+When singine is signed in to Google Calendar it asks Google, so the answer is of this
+moment. Otherwise it looks in the copy that was last read or imported, and says of
+which day that copy is.
+.PP
+Hours are on the calendar's own clock, as set in Google Calendar, which need not be
+the clock of this machine; the first line says which. Without a sign\-in they are on
+this machine's clock. Today starts at the next five minutes.
+.SH WHEN
+.TP
+.BR today ", or nothing"
+What is left of today.
+.TP
+.B tomorrow
+.TQ
+.B in 2 days
+.TQ
+.B in a week
+One day. Numbers up to ten may be words.
+.TP
+.B friday
+The first one from today on, today included.
+.B next friday
+leaves today out.
+.TP
+.B this week
+.TQ
+.B next week
+A week runs from Saturday to Friday. This week starts today.
+.TP
+.B next 5 days
+Today and the four days after it.
+.TP
+.I DATE
+In either calendar: 2027\-01\-04 or 1405\-10\-14.
+.TP
+.IB DAY " to " DAY
+.TQ
+.IB DAY .. DAY
+From one to the other, both included, 92 days at most: tomorrow to friday.
+.SH OPTIONS
+.TP
+.BI \-\-from " TIME"
+When your day starts; 9:00 if left out.
+.TP
+.BI \-\-to " TIME"
+When it ends; 18:00 if left out, 24:00 at the latest.
+.TP
+.BI \-\-at\-least " MINUTES"
+Leave out shorter spots; 30 if left out.
+.TP
+.BI \-\-zone " ZONE"
+Use this time zone, such as Europe/Brussels.
+.TP
+.B \-\-busy
+Under each day, also show what takes the rest of the time.
+.SH WHAT COUNTS AS TAKEN
+Whatever Google Calendar shows as Busy, also when it lasts the whole day, and
+invitations you have not answered. These leave the time free: events marked Free,
+birthdays, working locations, cancelled events, invitations you declined, and the
+topics that singine writes there itself.
+.PP
+Only the connected calendar is looked at. Appointments in your other calendars do not
+count.
+.SH EXIT STATUS
+0 when there is an answer, also when nothing is free; 1 when the question is not
+understood or Google cannot be reached.
+.SH EXAMPLES
+.nf
+singine calendar free
+singine calendar free tomorrow
+singine calendar free in two days
+singine calendar free next week \-\-at\-least 60
+singine calendar free tomorrow to friday \-\-from 8:00 \-\-to 20:00
+singine calendar free 2027\-01\-04 \-\-busy
+singine calendar free friday \-\-zone Europe/Brussels
+.fi
+.SH SEE ALSO
+.BR singine\-calendar (1),
+.BR singine\-up (1)
