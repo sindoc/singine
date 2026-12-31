@@ -1,0 +1,35 @@
+.TH SINGINE-TOOLS 1 "2026-12-31" "singine 0.3.0" "User Commands"
+.SH NAME
+singine-tools \- small local applications
+.SH SYNOPSIS
+.B singine tools langlearning start
+[\fB\-\-dir\fR \fIDIR\fR] [\fB\-\-port\fR \fIPORT\fR] [\fB\-\-no\-browser\fR] [\fB\-\-foreground\fR]
+.br
+.B singine tools langlearning status
+[\fB\-\-dir\fR \fIDIR\fR]
+.br
+.B singine tools langlearning stop
+[\fB\-\-dir\fR \fIDIR\fR]
+.SH DESCRIPTION
+.B langlearning
+serves the CEFR planner in \fIDIR\fR/site to this computer only, on
+.I http://localhost:8460/
+unless \fB\-\-port\fR says otherwise, and keeps its students in \fIDIR\fR/students.db.
+.PP
+.B start
+runs it in the background and opens the browser; if it is running already, it only opens it.
+.B status
+exits with 1 if it is not running.
+.SH ENVIRONMENT
+.TP
+.B SINGINE_LANGLEARNING
+\fIDIR\fR, when \fB\-\-dir\fR is not given.
+.SH FILES
+.TP
+.I DIR/students.db
+SQLite: \fBstudents\fR has a name and four levels, \fBgoals\fR the numbers of the ticked descriptors.
+.TP
+.I DIR/langlearning.log
+Errors since the last start.
+.SH SEE ALSO
+.BR singine (1)

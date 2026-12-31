@@ -6539,6 +6539,10 @@ def build_parser() -> argparse.ArgumentParser:
     from .private_content import add_private_parser
     add_private_parser(sub)
 
+    # ── tools: small local applications ───────────────────────────────────────
+    from .langlearning import add_tools_parser
+    add_tools_parser(sub)
+
     return parser
 
 
