@@ -202,6 +202,7 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
+    request_queue_size = 128     # a page asks for many files at once; with the usual 5, some are refused
     daemon_threads = False                              # a save under way is finished before the end
     allow_reuse_address = os.name != "nt"               # on Windows it would let two servers share the port
 
